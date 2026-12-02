@@ -213,7 +213,17 @@ struct SignalControlFace: View {
     @Environment(\.isEnabled) private var isEnabled
     @State private var isHovered = false
 
-    private var radius: CGFloat { size == .regular ? Signal.Control.radius : Signal.Control.compactRadius }
+    private var look: SignalButtonLook { SignalAppearance.shared.buttonLook }
+
+    private var radius: CGFloat {
+        // Größer als die halbe Höhe ergibt runde Enden, SwiftUI kappt den Radius dort.
+        if look == .kapsel { return 100 }
+        return size == .regular ? Signal.Control.radius : Signal.Control.compactRadius
+    }
+
+    private var borderColor: Color {
+        look == .kapsel ? Color.white.opacity(0.14) : Signal.Palette.border
+    }
 
     var body: some View {
         let active = isFocused || isHovered
@@ -227,15 +237,31 @@ struct SignalControlFace: View {
             .padding(.horizontal, size == .regular ? Signal.Control.paddingH : Signal.Control.compactPaddingH)
             .frame(minWidth: minWidth, minHeight: size == .regular ? Signal.Control.height : Signal.Control.compactHeight)
             .background { fill(shape, lit: lit, active: active) }
-            .overlay { shape.strokeBorder(lit ? Color.clear : Signal.Palette.border, lineWidth: 1) }
+            .overlay { shape.strokeBorder(lit ? Color.clear : borderColor, lineWidth: 1) }
+            // Die Kapsel trägt oben eine feine Lichtkante und leuchtet gefüllt nach unten aus.
+            .overlay {
+                if look == .kapsel, lit {
+                    shape.strokeBorder(
+                        LinearGradient(colors: [Color.white.opacity(0.45), .clear], startPoint: .top, endPoint: .center),
+                        lineWidth: 1
+                    )
+                }
+            }
+            .shadow(color: Signal.Palette.lime.opacity(look == .kapsel && lit ? 0.35 : 0), radius: 14, y: 4)
             .contentShape(shape)
             .signalFocusRing(active, radius: radius, inset: 4)
-            .scaleEffect(configuration.isPressed ? Signal.Motion.pressScale : 1)
+            .scaleEffect(scale(active: active))
             .opacity(isEnabled ? 1 : 0.4)
             .animation(Signal.Motion.press, value: configuration.isPressed)
             .animation(Signal.Motion.focus, value: active)
             .animation(Signal.Motion.select, value: isFilled)
             .trackHover($isHovered)
+    }
+
+    private func scale(active: Bool) -> CGFloat {
+        // Die Kapsel hebt sich beim Fokus zusätzlich etwas an.
+        let base: CGFloat = look == .kapsel && active ? 1.04 : 1
+        return configuration.isPressed ? base * Signal.Motion.pressScale : base
     }
 
     @ViewBuilder
@@ -255,6 +281,8 @@ struct SignalControlFace: View {
                 .matchedGeometryEffect(id: "auswahl", in: selection)
         } else if lit {
             shape.fill(Signal.Palette.limeFill)
+        } else if look == .kapsel {
+            shape.fill(active ? Color.white.opacity(0.16) : Color.white.opacity(0.07))
         } else {
             shape.fill(active ? Signal.Palette.panelActive : Color.clear)
         }
