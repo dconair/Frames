@@ -27,7 +27,7 @@ struct DetailView: View {
             }
             .padding(.horizontal, PageInsets.horizontal)
             .padding(.top, PageInsets.top)
-            .padding(.bottom, Signal.pt(80))
+            .padding(.bottom, PageInsets.bottom)
         }
         .scrollIndicators(.hidden)
         .background(alignment: .top) { backdrop }
@@ -47,12 +47,8 @@ struct DetailView: View {
     }
 
     private var backdrop: some View {
-        AsyncImage(url: meta?.background) { phase in
-            if let image = phase.image {
-                image.resizable().aspectRatio(contentMode: .fill)
-            } else {
-                Color.clear
-            }
+        FadingImage(url: meta?.background) {
+            Color.clear
         }
         .frame(maxWidth: .infinity)
         .frame(height: Signal.pt(760))
@@ -139,7 +135,8 @@ struct DetailView: View {
                         seasons.map { ($0, $0 == 0 ? "SPECIALS" : String(format: "S%02d", $0)) },
                         selection: Binding(get: { current }, set: { season = $0 })
                     )
-                    .padding(Signal.pt(8))
+                    // Nur oben und unten Luft für den Fokusrahmen, links bleibt die Reihe bündig mit dem Titel.
+                    .padding(.vertical, Signal.pt(8))
                 }
                 .scrollIndicators(.hidden)
                 .scrollClipDisabled()
@@ -189,12 +186,8 @@ private struct EpisodeRow: View {
 
     var body: some View {
         HStack(spacing: Signal.pt(20)) {
-            AsyncImage(url: episode.thumbnail) { phase in
-                if let image = phase.image {
-                    image.resizable().aspectRatio(contentMode: .fill)
-                } else {
-                    Rectangle().fill(Signal.Palette.background)
-                }
+            FadingImage(url: episode.thumbnail) {
+                Rectangle().fill(Signal.Palette.background)
             }
             .frame(width: Signal.pt(180), height: Signal.pt(101))
             .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))

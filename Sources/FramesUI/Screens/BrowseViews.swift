@@ -16,17 +16,13 @@ struct PosterCard: View {
         VStack(alignment: .leading, spacing: Signal.pt(12)) {
             ZStack(alignment: .bottom) {
                 Rectangle().fill(Signal.Palette.panel)
-                AsyncImage(url: poster) { phase in
-                    if let image = phase.image {
-                        image.resizable().aspectRatio(contentMode: .fill)
-                    } else {
-                        Text(title)
-                            .font(.signal(20, .semibold))
-                            .foregroundStyle(Signal.Palette.textMuted)
-                            .multilineTextAlignment(.center)
-                            .padding(Signal.pt(14))
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    }
+                FadingImage(url: poster) {
+                    Text(title)
+                        .font(.signal(20, .semibold))
+                        .foregroundStyle(Signal.Palette.textMuted)
+                        .multilineTextAlignment(.center)
+                        .padding(Signal.pt(14))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 if let progress {
                     GeometryReader { proxy in
@@ -135,7 +131,7 @@ struct HomeView: View {
                     CatalogRow(ref: ref, showsType: type == nil)
                 }
             }
-            .padding(.bottom, Signal.pt(80))
+            .padding(.bottom, PageInsets.bottom)
         }
         .scrollIndicators(.hidden)
         .signalPage()
@@ -170,14 +166,15 @@ private struct CatalogRow: View {
                         }
                         .buttonStyle(SignalCardButtonStyle())
                     }
-                    .transition(.opacity)
+                    // Die Reihe rückt beim Erscheinen ein Stück nach oben, statt nur aufzublenden.
+                    .transition(.opacity.combined(with: .offset(y: Signal.pt(24))))
                 }
             } else {
                 // Platzhalter in Reihenhöhe, damit die Seite beim Laden nicht springt.
                 Color.clear.frame(height: Signal.pt(240) * 1.5 + Signal.pt(120))
             }
         }
-        .animation(Signal.Motion.sheet, value: metas?.count)
+        .animation(Signal.Motion.appear, value: metas?.count)
         .task(id: ref.id) {
             guard metas == nil else { return }
             let page = try? await model.content.catalog(ref)
@@ -215,7 +212,7 @@ struct LibraryView: View {
             }
             .padding(.horizontal, PageInsets.horizontal)
             .padding(.top, PageInsets.top)
-            .padding(.bottom, Signal.pt(80))
+            .padding(.bottom, PageInsets.bottom)
         }
         .scrollIndicators(.hidden)
         .signalPage()
@@ -252,7 +249,7 @@ struct SearchView: View {
                         #endif
                         #if !os(tvOS)
                         .padding(.horizontal, Signal.pt(26))
-                        .frame(minHeight: max(44, Signal.pt(72)))
+                        .frame(minHeight: Signal.Control.fieldHeight)
                         .signalPanel()
                         #endif
                 }
@@ -274,7 +271,7 @@ struct SearchView: View {
                     }
                 }
             }
-            .padding(.bottom, Signal.pt(80))
+            .padding(.bottom, PageInsets.bottom)
         }
         .scrollIndicators(.hidden)
         .signalPage()

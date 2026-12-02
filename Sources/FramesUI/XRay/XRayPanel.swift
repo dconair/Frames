@@ -302,11 +302,7 @@ struct Cover: View {
                 .font(.signal(size * 0.4 / Signal.scale, .bold))
                 .foregroundStyle(Signal.Palette.textMuted)
             if let url {
-                AsyncImage(url: url) { phase in
-                    if let image = phase.image {
-                        image.resizable().aspectRatio(contentMode: .fill)
-                    }
-                }
+                FadingImage(url: url) { Color.clear }
             }
         }
         .frame(width: size, height: size)
@@ -328,11 +324,7 @@ struct Portrait: View {
                 .font(.signalMono(size * 0.32 / Signal.scale, .bold))
                 .foregroundStyle(Signal.Palette.textMuted)
             if let url {
-                AsyncImage(url: url) { phase in
-                    if let image = phase.image {
-                        image.resizable().aspectRatio(contentMode: .fill)
-                    }
-                }
+                FadingImage(url: url) { Color.clear }
             }
         }
         .frame(width: size, height: size)

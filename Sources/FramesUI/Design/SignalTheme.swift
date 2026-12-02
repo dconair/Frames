@@ -122,16 +122,40 @@ public enum Signal {
         public static var limeFill: LinearGradient { LinearGradient(colors: [limeTop, limeBottom], startPoint: .top, endPoint: .bottom) }
     }
 
-    /// Bewegung, Fassung B „weich“.
+    /// Bewegung. Alles federt statt auf festen Kurven zu laufen: Federn nehmen die Geschwindigkeit
+    /// einer laufenden Bewegung mit, wenn mitten drin ein neues Ziel kommt. So bleibt schnelles Wischen
+    /// und Durchklicken flüssig, statt bei jedem Wechsel neu anzusetzen.
     public enum Motion {
-        /// Fokus gleitet in 400 ms weiter.
-        public static let focus = Animation.timingCurve(0.4, 0, 0.2, 1, duration: 0.4)
-        /// Tafeln und Seiten gleiten in 500 ms herein und blenden dabei auf.
-        public static let sheet = Animation.timingCurve(0.3, 0.7, 0.2, 1, duration: 0.5)
-        /// Tasten glimmen 300 ms nach.
-        public static let press = Animation.easeOut(duration: 0.3)
+        /// Fokus gleitet weiter und setzt mit einem Hauch Nachschwingen auf.
+        public static let focus = Animation.spring(duration: 0.38, bounce: 0.18)
+        /// Tafeln und Seiten gleiten herein und blenden dabei auf. Ohne Nachschwingen, ruhig.
+        public static let sheet = Animation.spring(duration: 0.5, bounce: 0.06)
+        /// Tasten geben beim Drücken schnell nach und federn beim Loslassen zurück.
+        public static let press = Animation.spring(duration: 0.24, bounce: 0.32)
+        /// Auswahl wandert, etwa die Markierung in der Seitenleiste oder bei Segmenten.
+        public static let select = Animation.spring(duration: 0.42, bounce: 0.2)
+        /// Inhalte, die nachgeladen erscheinen: Poster, Reihen, Bilder.
+        public static let appear = Animation.spring(duration: 0.6, bounce: 0)
         /// Die fokussierte Kachel wächst auf 106 %.
         public static let focusScale: CGFloat = 1.06
+        /// Gedrückte Tasten und Kacheln geben auf 96 % nach.
+        public static let pressScale: CGFloat = 0.96
+    }
+
+    /// Maße der Bedienelemente, damit Tasten, Segmente und Chips überall gleich hoch und gleich rund sind.
+    public enum Control {
+        /// Höhe normaler Tasten und Segmente. Auf dem iPhone mindestens 44 Punkte, wie Apple es für Fingertipps vorsieht.
+        public static var height: CGFloat { max(44, Signal.pt(60)) }
+        /// Höhe der kleinen Chips für Sortierung und Filter.
+        public static var compactHeight: CGFloat { max(36, Signal.pt(48)) }
+        public static var paddingH: CGFloat { Signal.pt(26) }
+        public static var compactPaddingH: CGFloat { Signal.pt(16) }
+        public static let radius: CGFloat = 8
+        public static let compactRadius: CGFloat = 6
+        /// Höhe der Eingabefelder.
+        public static var fieldHeight: CGFloat { max(48, Signal.pt(72)) }
+        /// Abstand zwischen Tasten in einer Reihe.
+        public static var spacing: CGFloat { max(8, Signal.pt(12)) }
     }
 
     /// Die Entwürfe sind für den Fernseher bemaßt. Auf den anderen Geräten wird kleiner gesetzt.
@@ -190,16 +214,22 @@ public enum SignalFonts {
         _ = registered
     }
 
+    /// Schriften werden bei jedem Zeichnen angefragt. Das Erzeugen aus der Beschreibung ist teuer,
+    /// deshalb wird jede Kombination aus Familie, Größe und Strichstärke nur einmal gebaut.
+    private static let cache = FontCache()
+
     /// Für variable Fonts. Die Strichstärke wird über die Achse `wght` gesetzt.
     static func make(family: String, size: CGFloat, weight: SignalWeight) -> Font {
-        register()
-        let weightAxis = NSNumber(value: 0x7767_6874)
-        let attributes: [CFString: Any] = [
-            kCTFontFamilyNameAttribute: family,
-            kCTFontVariationAttribute: [weightAxis: NSNumber(value: Double(weight.rawValue))],
-        ]
-        let descriptor = CTFontDescriptorCreateWithAttributes(attributes as CFDictionary)
-        return Font(CTFontCreateWithFontDescriptor(descriptor, size, nil))
+        cache.font(for: "\(family)|\(size)|\(weight.rawValue)") {
+            register()
+            let weightAxis = NSNumber(value: 0x7767_6874)
+            let attributes: [CFString: Any] = [
+                kCTFontFamilyNameAttribute: family,
+                kCTFontVariationAttribute: [weightAxis: NSNumber(value: Double(weight.rawValue))],
+            ]
+            let descriptor = CTFontDescriptorCreateWithAttributes(attributes as CFDictionary)
+            return Font(CTFontCreateWithFontDescriptor(descriptor, size, nil))
+        }
     }
 
     /// Chakra Petch liegt als einzelne Schnitte vor, einer je Strichstärke.
@@ -212,7 +242,24 @@ public enum SignalFonts {
         case .semibold: cut = "SemiBold"
         case .bold: cut = "Bold"
         }
-        return Font(CTFontCreateWithName("ChakraPetch-\(cut)" as CFString, size, nil))
+        return cache.font(for: "ChakraPetch-\(cut)|\(size)") {
+            Font(CTFontCreateWithName("ChakraPetch-\(cut)" as CFString, size, nil))
+        }
+    }
+}
+
+/// Merkt sich fertige Schriften. Von mehreren Threads aus nutzbar.
+private final class FontCache: @unchecked Sendable {
+    private var fonts: [String: Font] = [:]
+    private let lock = NSLock()
+
+    func font(for key: String, make: () -> Font) -> Font {
+        lock.lock()
+        defer { lock.unlock() }
+        if let font = fonts[key] { return font }
+        let font = make()
+        fonts[key] = font
+        return font
     }
 }
 

@@ -80,5 +80,24 @@ extension View {
 enum PageInsets {
     static var horizontal: CGFloat { max(16, Signal.pt(40)) }
     static var top: CGFloat { Signal.pt(56) }
+    /// Luft unter dem letzten Element, damit es nicht am Rand oder unter der Leiste klebt.
+    static var bottom: CGFloat { Signal.pt(80) }
+}
+
+/// Bild aus dem Netz, das sanft einblendet, sobald es geladen ist, statt hart aufzuploppen.
+struct FadingImage<Placeholder: View>: View {
+    let url: URL?
+    @ViewBuilder var placeholder: () -> Placeholder
+
+    var body: some View {
+        AsyncImage(url: url, transaction: Transaction(animation: Signal.Motion.appear)) { phase in
+            if let image = phase.image {
+                image.resizable().aspectRatio(contentMode: .fill)
+                    .transition(.opacity)
+            } else {
+                placeholder()
+            }
+        }
+    }
 }
 #endif
