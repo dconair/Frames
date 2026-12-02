@@ -11,9 +11,7 @@ struct StartSettingsSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Signal.pt(10)) {
-            SignalEyebrow("Einstellungen // Start")
-                .padding(.top, Signal.pt(40))
-                .padding(.bottom, Signal.pt(8))
+            SignalSectionHeader("Einstellungen // Start")
 
             animationRow
             if previewStyle != nil { previewBox }

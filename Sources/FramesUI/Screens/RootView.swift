@@ -69,7 +69,7 @@ public struct RootView: View {
         .task { await StartPreferences.shared.applyDockIcon() }
         .task {
             try? await Task.sleep(for: .milliseconds(launchStyle.duration))
-            withAnimation(.easeOut(duration: 0.4)) { showsLaunch = false }
+            withAnimation(Signal.Motion.sheet) { showsLaunch = false }
         }
         .onChange(of: model.settings) { _, _ in model.saveSettings() }
         .onOpenURL { model.open($0) }
@@ -226,6 +226,8 @@ struct MainView: View {
 private struct Sidebar: View {
     @Binding var section: AppSection
     @FocusState private var focused: AppSection?
+    /// Die Markierung des gewählten Bereichs gleitet beim Wechsel zur neuen Zeile.
+    @Namespace private var selection
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -262,24 +264,26 @@ private struct Sidebar: View {
 
     private func row(_ item: AppSection) -> some View {
         Button {
-            withAnimation(Signal.Motion.sheet) { section = item }
+            withAnimation(Signal.Motion.select) { section = item }
         } label: {
             Text(item.title)
         }
-        .buttonStyle(SidebarItemStyle(isSelected: item == section))
+        .buttonStyle(SidebarItemStyle(isSelected: item == section, selection: selection))
         .focused($focused, equals: item)
     }
 }
 
 private struct SidebarItemStyle: ButtonStyle {
     let isSelected: Bool
+    let selection: Namespace.ID
 
     func makeBody(configuration: Configuration) -> some View {
-        Item(isSelected: isSelected, configuration: configuration)
+        Item(isSelected: isSelected, selection: selection, configuration: configuration)
     }
 
     private struct Item: View {
         let isSelected: Bool
+        let selection: Namespace.ID
         let configuration: ButtonStyleConfiguration
         @Environment(\.isFocused) private var isFocused
         @State private var isHovered = false
@@ -290,18 +294,24 @@ private struct SidebarItemStyle: ButtonStyle {
                 .font(.signal(23, isSelected ? .semibold : .medium))
                 .foregroundStyle(isSelected || active ? Color.white : Signal.Palette.textMuted)
                 .padding(.horizontal, Signal.pt(28))
-                .frame(maxWidth: .infinity, minHeight: max(36, Signal.pt(60)), alignment: .leading)
-                .background(isSelected || active ? Signal.Palette.panelActive : Color.clear)
-                .overlay(alignment: .leading) {
-                    Rectangle()
-                        .fill(Signal.Palette.lime)
-                        .frame(width: 4)
-                        .opacity(isSelected ? 1 : 0)
+                .frame(maxWidth: .infinity, minHeight: Signal.Control.height, alignment: .leading)
+                .background {
+                    if isSelected {
+                        // Fläche und Leiste links wandern gemeinsam zum gewählten Bereich.
+                        Signal.Palette.panelActive
+                            .overlay(alignment: .leading) {
+                                Rectangle().fill(Signal.Palette.lime).frame(width: 4)
+                            }
+                            .matchedGeometryEffect(id: "bereich", in: selection)
+                    } else if active {
+                        Signal.Palette.panelActive
+                    }
                 }
                 .shadow(color: Signal.Palette.lime.opacity(active ? 0.3 : 0), radius: active ? 18 : 0)
                 .contentShape(Rectangle())
+                .offset(x: configuration.isPressed ? 2 : 0)
+                .animation(Signal.Motion.press, value: configuration.isPressed)
                 .animation(Signal.Motion.focus, value: active)
-                .animation(Signal.Motion.focus, value: isSelected)
                 .trackHover($isHovered)
         }
     }
@@ -309,13 +319,16 @@ private struct SidebarItemStyle: ButtonStyle {
 
 private struct BottomBar: View {
     @Binding var section: AppSection
+    /// Der Strich über dem gewählten Punkt gleitet beim Wechsel hinüber.
+    @Namespace private var selection
 
     var body: some View {
         let current = CompactTab(section)
         HStack(spacing: 0) {
             ForEach(CompactTab.allCases) { tab in
                 Button {
-                    if tab != current { section = tab.root }
+                    guard tab != current else { return }
+                    withAnimation(Signal.Motion.select) { section = tab.root }
                 } label: {
                     VStack(spacing: 5) {
                         Image(systemName: tab.symbol)
@@ -328,21 +341,27 @@ private struct BottomBar: View {
                     .foregroundStyle(tab == current ? Signal.Palette.lime : Signal.Palette.textMuted)
                     .frame(maxWidth: .infinity, minHeight: 52)
                     .overlay(alignment: .top) {
-                        Rectangle()
-                            .fill(Signal.Palette.lime)
-                            .frame(width: 28, height: 3)
-                            .opacity(tab == current ? 1 : 0)
-                            .offset(y: -7)
+                        if tab == current {
+                            Rectangle()
+                                .fill(Signal.Palette.lime)
+                                .frame(width: 28, height: 3)
+                                .matchedGeometryEffect(id: "punkt", in: selection)
+                                .offset(y: -7)
+                        }
                     }
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(tab.title)
+                .accessibilityAddTraits(tab == current ? .isSelected : [])
             }
         }
         .padding(.top, 7)
         .background(Signal.Palette.sidebar.ignoresSafeArea(edges: .bottom))
         .overlay(alignment: .top) { Rectangle().fill(Signal.Palette.line).frame(height: 1) }
+        #if os(iOS)
+        .sensoryFeedback(.selection, trigger: current)
+        #endif
     }
 }
 #endif
