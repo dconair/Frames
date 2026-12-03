@@ -236,7 +236,7 @@ private struct PlayerEpisodeRow: View {
                     if isPlaying {
                         Text("LÄUFT")
                             .font(.signalMono(13, .bold))
-                            .foregroundStyle(Signal.Palette.background)
+                            .foregroundStyle(Signal.Palette.onAccent)
                             .padding(.horizontal, Signal.pt(8))
                             .padding(.vertical, Signal.pt(2))
                             .background(Signal.Palette.limeFill, in: RoundedRectangle(cornerRadius: 4, style: .continuous))

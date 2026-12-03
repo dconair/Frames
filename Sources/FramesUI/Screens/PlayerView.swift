@@ -47,9 +47,14 @@ struct PlayerView: View {
             let resume = model.resumePosition(metaId: route.item.metaId, videoId: route.item.videoId)
             await newSession.start(route, settings: model.settings, resumeAt: resume)
         }
-        .onAppear { model.isPlayerActive = true }
+        .onAppear {
+            model.isPlayerActive = true
+            // Der Player bleibt dunkel, auch wenn ein helles Farbschema gewählt ist.
+            SignalAppearance.shared.isOnStage = true
+        }
         .onDisappear {
             model.isPlayerActive = false
+            SignalAppearance.shared.isOnStage = false
             flow.stop()
             guard let session else { return }
             let progress = session.progress(for: playing.item)
@@ -644,7 +649,7 @@ private struct ScrubBar: View {
         VStack(alignment: .leading, spacing: Signal.pt(6)) {
             Text(formatPlaybackTime(time))
                 .font(.signalMono(20, .bold))
-                .foregroundStyle(Signal.Palette.background)
+                .foregroundStyle(Signal.Palette.onAccent)
                 .padding(.horizontal, Signal.pt(10))
                 .padding(.vertical, Signal.pt(4))
                 .background(Signal.Palette.limeFill, in: RoundedRectangle(cornerRadius: 5, style: .continuous))

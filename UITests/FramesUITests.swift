@@ -436,6 +436,114 @@ final class FramesUITests: XCTestCase {
         #endif
     }
 
+    // MARK: Farbschemata
+
+    private let colorThemes = ["limette", "bernstein", "signalrot", "kobalt", "phosphor", "neon", "graphit", "papier"]
+
+    /// Startet die App einmal je Farbschema und hält Home, Detailseite und Quellen mit Badges fest.
+    /// Läuft mit der festen Beispielliste, zeigt also nichts aus dem Konto. Im hellen Schema läuft zum Schluss
+    /// noch der Player an, der dunkel bleiben soll.
+    func testFarbschemata() {
+        for theme in colorThemes {
+            let app = XCUIApplication()
+            app.launchArguments = ["-frames-gast", "-frames-beispielquellen", "-frames-farbe", theme, "-frames-start", "stapel"]
+            app.launch()
+            guard waitForContent(in: app, seconds: 60) else {
+                XCTFail("Home ist im Schema \(theme) nicht erschienen.")
+                app.terminate()
+                continue
+            }
+            sleep(4)
+            snap("40-\(theme)-1-Home")
+            openFirstTitle(in: app)
+            sleep(5)
+            snap("40-\(theme)-2-Detail")
+            let play = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'ABSPIELEN'")).firstMatch
+            if play.waitForExistence(timeout: 15) {
+                activate(play, in: app)
+                sleep(4)
+                snap("40-\(theme)-3-Quellen")
+                if theme == "papier" {
+                    let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Webtor.io'")).firstMatch
+                    if row.waitForExistence(timeout: 5) {
+                        openRow(row, in: app)
+                        let status = app.descendants(matching: .any)["player-status"]
+                        if status.waitForExistence(timeout: 30) {
+                            sleep(6)
+                            snap("40-\(theme)-4-Player")
+                        }
+                    }
+                }
+            }
+            print("FRAMES-UI Farbschema \(theme) aufgenommen")
+            app.terminate()
+        }
+    }
+
+    /// Einstellungen › Erscheinungsbild: die Auswahl der Farbschemata, dann ein Wechsel zu Kobalt und zu Papier.
+    func testFarbschemaWaehlen() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-frames-gast", "-frames-farbe", "limette", "-frames-start", "stapel"]
+        app.launch()
+        XCTAssertTrue(waitForContent(in: app, seconds: 60), "Home ist nicht erschienen.")
+        guard openSection("Einstellungen", in: app) else {
+            XCTFail("Einstellungen nicht erreicht")
+            return
+        }
+        sleep(2)
+        let state = app.staticTexts["farbschema-stand"]
+        for theme in ["kobalt", "papier", "neon", "limette"] {
+            let tile = app.buttons["farbe-\(theme)"].firstMatch
+            guard reachTheme(tile, named: theme, in: app) else {
+                XCTFail("Die Kachel \(theme) ließ sich nicht erreichen.")
+                note("Farbschema", texts(in: app))
+                return
+            }
+            sleep(1)
+            snap("41-Wahl-vor-\(theme)")
+            #if os(tvOS)
+            XCUIRemote.shared.press(.select)
+            #else
+            tile.tap()
+            #endif
+            sleep(2)
+            snap("41-Wahl-\(theme)")
+            print("FRAMES-UI Farbschema gewählt: \(state.label)")
+            XCTAssertTrue(state.label.contains(theme.uppercased()), "Gewählt ist nicht \(theme): \(state.label)")
+        }
+    }
+
+    /// Scrollt die Einstellungen bis zur Kachel und setzt auf dem Fernseher den Fokus darauf.
+    private func reachTheme(_ tile: XCUIElement, named theme: String, in app: XCUIApplication) -> Bool {
+        #if os(tvOS)
+        let remote = XCUIRemote.shared
+        for _ in 0..<14 where !colorThemes.map({ $0.uppercased() }).contains(focusedLabel(in: app)) {
+            remote.press(.down)
+            usleep(400_000)
+        }
+        for _ in 0..<10 where !tile.hasFocus {
+            let labels = colorThemes.map { $0.uppercased() }
+            guard let current = labels.firstIndex(of: focusedLabel(in: app)),
+                  let target = labels.firstIndex(of: theme.uppercased()) else { return false }
+            // Die Kacheln brechen um: erst die Zeile wechseln, dann seitwärts.
+            let frameNow = app.buttons["farbe-\(colorThemes[current])"].frame
+            if tile.frame.minY > frameNow.maxY - 1 {
+                remote.press(.down)
+            } else if tile.frame.maxY < frameNow.minY + 1 {
+                remote.press(.up)
+            } else {
+                remote.press(current < target ? .right : .left)
+            }
+            usleep(500_000)
+        }
+        return tile.hasFocus
+        #else
+        guard tile.waitForExistence(timeout: 5) else { return false }
+        for _ in 0..<6 where !tile.isHittable { app.swipeUp() }
+        return tile.isHittable
+        #endif
+    }
+
     // MARK: Folgen
 
     /// Der Testfilm als erste Folge von Breaking Bad mit festen Marken: Rückblick und Intro überspringen,
