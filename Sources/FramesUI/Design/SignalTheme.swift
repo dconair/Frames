@@ -110,8 +110,8 @@ public final class SignalAppearance: @unchecked Sendable {
         let defaults = UserDefaults.standard
         storedTheme = defaults.string(forKey: Self.themeKey).flatMap(SignalColorTheme.init(rawValue:)) ?? .limette
         storedTypeface = defaults.string(forKey: Self.typefaceKey).flatMap(SignalTypeface.init(rawValue:)) ?? .standard
-        // Auf diesem Probe-Branch startet die Kapsel, damit sie in den Aufnahmen zu sehen ist.
-        storedButtonLook = defaults.string(forKey: Self.buttonLookKey).flatMap(SignalButtonLook.init(rawValue:)) ?? .kapsel
+        // Standard bleibt der kantige Signal-Look, die Kapsel ist in den Einstellungen wählbar.
+        storedButtonLook = defaults.string(forKey: Self.buttonLookKey).flatMap(SignalButtonLook.init(rawValue:)) ?? .kantig
     }
 }
 
