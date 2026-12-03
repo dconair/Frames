@@ -169,6 +169,32 @@ jobs:
           name: folgen-${{ matrix.platform }}
           path: folgen
           if-no-files-found: ignore
+      # Stremio-Konto, Real-Debrid und Webtor beantwortet ein Testdienst in der App, es erscheint also kein echtes Konto.
+      - name: Einrichtung aufnehmen
+        if: success() || failure()
+        run: |
+          mkdir -p einrichtung
+          xcrun simctl io "$UDID" recordVideo --codec h264 --force "einrichtung/einrichtung-${{ matrix.platform }}.mp4" &
+          AUFNAHME=$!
+          sleep 3
+          xcodebuild test \
+            -project Frames.xcodeproj \
+            -scheme Frames \
+            -destination "id=$UDID" \
+            -only-testing:FramesUITests/FramesUITests/testEinrichtung \
+            -resultBundlePath einrichtung.xcresult \
+            -skipPackagePluginValidation 2>&1 \
+            | grep -E "FRAMES-UI|error:|Test Case|TEST (SUCCEEDED|FAILED)" || true
+          kill -INT $AUFNAHME
+          wait $AUFNAHME || true
+          xcrun xcresulttool export attachments --path einrichtung.xcresult --output-path einrichtung/bilder || true
+          ls -la einrichtung einrichtung/bilder || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: einrichtung-${{ matrix.platform }}
+          path: einrichtung
+          if-no-files-found: ignore
       - name: Vorschau mit dem Konto aufnehmen
         env:
           TEST_RUNNER_FRAMES_EMAIL: ${{ secrets.FRAMES_EMAIL }}

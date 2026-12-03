@@ -38,7 +38,9 @@ struct StreamsView: View {
                         SignalNotice(
                             "Keine abspielbare Quelle",
                             detail: hiddenCount > 0
-                                ? "Deine Addons liefern hierfür nur Torrents. Frames spielt direkte Links ab, wie sie ein Debrid-Addon liefert."
+                                ? (model.isRealDebridConnected
+                                    ? "Deine Addons liefern hierfür nur Torrents ohne Hash. Die kann auch Real-Debrid nicht abholen."
+                                    : "Deine Addons liefern hierfür nur Torrents. Verbinde Real-Debrid unter Einstellungen, dann holt Frames sie dort ab.")
                                 : "Keines deiner Addons hat hierfür einen Stream."
                         )
                         #if os(tvOS)
@@ -97,7 +99,7 @@ struct StreamsView: View {
             if let sample = TestHooks.sampleStreams {
                 all = sample
             } else {
-                all = await model.content.streams(type: route.item.type, id: route.item.videoId, addons: model.addons)
+                all = await model.streams(type: route.item.type, id: route.item.videoId)
             }
             let ranked = StreamRanker.ranked(all, preferences: model.settings)
             withAnimation(Signal.Motion.sheet) {
@@ -343,6 +345,10 @@ private struct StreamRow: View {
         }
         if info.isCached == false {
             SignalBadge("LÄDT ERST")
+        }
+        if item.isTorrentViaDebrid {
+            // Ob die Datei schon bei Real-Debrid liegt, zeigt sich erst beim Abspielen.
+            SignalBadge("TORRENT")
         }
     }
 }

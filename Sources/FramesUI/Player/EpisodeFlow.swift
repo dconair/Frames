@@ -298,12 +298,15 @@ final class EpisodeFlow {
         let origin = route.origin
         let content = model.content
         let addons = model.addons
+        let debrid = model.isRealDebridConnected
         return Task {
             let streams: [SourcedStream]
             if let sample = TestHooks.episodeStreams {
                 streams = sample
             } else {
-                streams = await content.streams(type: item.type, id: item.videoId, addons: addons)
+                streams = TorrentStreams.prepare(
+                    await content.streams(type: item.type, id: item.videoId, addons: addons), videoID: item.videoId, debrid: debrid
+                )
             }
             guard let pick = StreamRanker.continuation(streams, after: origin, preferences: settings),
                   let url = pick.stream.playableURL else { return nil }

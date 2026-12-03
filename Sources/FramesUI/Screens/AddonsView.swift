@@ -154,7 +154,7 @@ struct AddonsView: View {
     }
 }
 
-private struct AddonRow: View {
+struct AddonRow: View {
     let addon: InstalledAddon
 
     /// Berechnet, damit die Farben dem gewählten Farbthema folgen.

@@ -55,14 +55,19 @@ public struct StreamLinkResolver: Sendable {
     }
 
     public typealias Probe = @Sendable (URL, [String: String]) async throws -> RedirectReply
+    /// Holt für einen Torrent den Link zur Datei, bei Frames über Real-Debrid.
+    public typealias TorrentResolve = @Sendable (TorrentRef) async throws -> URL
 
     private let probe: Probe
+    private let torrents: TorrentResolve?
 
-    public init(probe: @escaping Probe = StreamLinkResolver.liveProbe) {
+    public init(probe: @escaping Probe = StreamLinkResolver.liveProbe, torrents: TorrentResolve? = nil) {
         self.probe = probe
+        self.torrents = torrents
     }
 
     public func resolve(_ url: URL, headers: [String: String] = [:]) async -> Outcome {
+        if let ref = TorrentLink.parse(url) { return await resolveTorrent(ref) }
         guard Webtor.isResolveLink(url) else { return .play(url) }
         // Gelingt die Nachfrage nicht, soll es der Player selbst versuchen.
         guard let reply = try? await probe(url, headers) else { return .play(url) }
@@ -85,6 +90,21 @@ public struct StreamLinkResolver: Sendable {
             return .blocked("Webtor konnte den Stream gerade nicht bereitstellen. Versuch es gleich noch einmal oder nimm eine andere Quelle.")
         default:
             return .play(url)
+        }
+    }
+
+    private func resolveTorrent(_ ref: TorrentRef) async -> Outcome {
+        guard let torrents else {
+            return .blocked("Diese Quelle ist ein Torrent. Verbinde Real-Debrid in den Einstellungen, dann holt Frames ihn dort ab.")
+        }
+        do {
+            return .play(try await torrents(ref))
+        } catch let error as RealDebridError {
+            return .blocked(error.errorDescription ?? "Real-Debrid hat den Torrent abgelehnt.")
+        } catch is CancellationError {
+            return .blocked("Abgebrochen.")
+        } catch {
+            return .blocked("Real-Debrid ist gerade nicht erreichbar. Versuch es gleich noch einmal.")
         }
     }
 

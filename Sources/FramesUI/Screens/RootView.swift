@@ -34,6 +34,9 @@ public struct RootView: View {
             case .loggedOut:
                 LoginView()
                     .transition(.opacity)
+            case .setup:
+                SetupView()
+                    .transition(.opacity.combined(with: .move(edge: .trailing)))
             case .ready:
                 if let video = TestHooks.video {
                     NavigationStack {

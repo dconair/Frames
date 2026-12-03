@@ -7,6 +7,19 @@ enum TestHooks {
     #if DEBUG
     private static let process = ProcessInfo.processInfo
 
+    /// Führt die Ersteinrichtung vor: Anmeldung, Real-Debrid per Gerätecode, Webtor, Addons und Verbindungstest.
+    /// Stremio-Konto, Real-Debrid und Webtor beantwortet dabei ein Testdienst, alles andere geht ins echte Netz.
+    static var setupDemo: Bool { process.arguments.contains("-frames-einrichtung") }
+
+    static var transport: any HTTPTransport {
+        setupDemo ? SetupDemoTransport.shared : URLSessionTransport()
+    }
+
+    /// In der Vorführung stehen Zugangsdaten und Webtor-Adresse schon in den Feldern, auch am Fernseher.
+    static var demoEmail: String { setupDemo ? "du@beispiel.de" : "" }
+    static var demoPassword: String { setupDemo ? "vorfuehrung" : "" }
+    static var demoWebtorAddress: String { setupDemo ? SetupDemoTransport.webtorAddress : "" }
+
     /// Ohne Konto starten, mit der Grundausstattung an Addons, die Stremio jedem neuen Konto gibt.
     static var isGuest: Bool { process.arguments.contains("-frames-gast") }
 
@@ -82,6 +95,11 @@ enum TestHooks {
         }
     }
     #else
+    static let setupDemo = false
+    static var transport: any HTTPTransport { URLSessionTransport() }
+    static let demoEmail = ""
+    static let demoPassword = ""
+    static let demoWebtorAddress = ""
     static let isGuest = false
     static let launchStyle: LaunchStyle? = nil
     static let sampleStreams: [SourcedStream]? = nil
