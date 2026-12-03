@@ -59,7 +59,7 @@ extension View {
     /// Meldet die Ziele an, die jeder Bereich der App öffnen kann.
     func framesDestinations() -> some View {
         self
-            .navigationDestination(for: MetaRoute.self) { DetailView(route: $0) }
+            .navigationDestination(for: MetaRoute.self) { DetailView(route: $0).heroZoom(id: $0.id) }
             .navigationDestination(for: StreamsRoute.self) { StreamsView(route: $0) }
             .navigationDestination(for: PlayerRoute.self) { PlayerView(route: $0) }
     }

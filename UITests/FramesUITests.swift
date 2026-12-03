@@ -164,6 +164,26 @@ final class FramesUITests: XCTestCase {
         snap("45-Einrichtung-Webtor-verbunden")
         next(in: app)
 
+        // Jellyfin: Server unter der vorgegebenen Adresse suchen, dann Quick Connect mit Code.
+        XCTAssertTrue(app.buttons["jellyfin-suchen"].waitForExistence(timeout: 10), "Der Jellyfin-Schritt fehlt.")
+        sleep(2)
+        snap("45a-Einrichtung-Jellyfin")
+        press(app.buttons["jellyfin-suchen"], in: app)
+        XCTAssertTrue(app.buttons["jellyfin-quickconnect"].waitForExistence(timeout: 20), "Der Jellyfin-Server wurde nicht gefunden.")
+        sleep(1)
+        snap("45b-Einrichtung-Jellyfin-gefunden")
+        press(app.buttons["jellyfin-quickconnect"], in: app)
+        let jellyfinCode = app.staticTexts["jellyfin-code"]
+        XCTAssertTrue(jellyfinCode.waitForExistence(timeout: 20), "Der Quick-Connect-Code ist nicht erschienen.")
+        sleep(2)
+        snap("45c-Einrichtung-Jellyfin-Code")
+        let jellyfin = app.staticTexts["jellyfin-status"]
+        XCTAssertTrue(jellyfin.waitForExistence(timeout: 40), "Jellyfin wurde nicht verbunden.")
+        sleep(2)
+        snap("45d-Einrichtung-Jellyfin-verbunden")
+        print("FRAMES-UI Einrichtung Jellyfin: \(jellyfin.label)")
+        next(in: app)
+
         let torrentio = app.buttons["torrentio-hinzufuegen"]
         XCTAssertTrue(torrentio.waitForExistence(timeout: 10), "Der Vorschlag für Torrentio fehlt.")
         sleep(2)
@@ -535,7 +555,10 @@ final class FramesUITests: XCTestCase {
 
     // MARK: Farbschemata
 
-    private let colorThemes = ["limette", "bernstein", "signalrot", "kobalt", "phosphor", "neon", "graphit", "papier"]
+    private let colorThemes = [
+        "limette", "bernstein", "signalrot", "kobalt", "phosphor", "neon", "graphit",
+        "oled", "mitternacht", "petrol", "kupfer", "aurora", "karmin", "papier",
+    ]
 
     /// Startet die App einmal je Farbschema und hält Home, Detailseite und Quellen mit Badges fest.
     /// Läuft mit der festen Beispielliste, zeigt also nichts aus dem Konto. Im hellen Schema läuft zum Schluss
@@ -756,6 +779,101 @@ final class FramesUITests: XCTestCase {
             XCTAssertTrue(jumped, "\(kind) wurde nicht von selbst übersprungen: \(status.label)")
             let waited = Date().timeIntervalSince(started)
             XCTAssertLessThan(waited, Double(end - shownAt) - 2, "\(kind) lief einfach durch statt zu springen.")
+        }
+    }
+
+    /// „Ansehen“ während des Verlaufs: der Rückblick läuft weiter, die Taste bleibt ohne Verlauf stehen.
+    /// Beim Intro danach springt der Player wieder von selbst.
+    func testSkipAnsehen() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-frames-gast", "-frames-folgen", "-frames-auto-skip"]
+        app.launchEnvironment = ["FRAMES_TEST_VIDEO": sampleMP4]
+        app.launch()
+
+        let status = app.descendants(matching: .any)["player-status"]
+        XCTAssertTrue(status.waitForExistence(timeout: 30), "Der Player ist nicht erschienen.")
+        _ = wait(for: "bild=true", in: status, seconds: 60)
+
+        XCTAssertTrue(wait(for: "taste=recap", in: status, seconds: 25), "Keine Taste für den Rückblick: \(status.label)")
+        sleep(1)
+        snap("37-Skip-Verlauf")
+        let watch = app.buttons["segment-watch"]
+        XCTAssertTrue(watch.waitForExistence(timeout: 5), "Die Taste „Ansehen“ fehlt.")
+        #if os(tvOS)
+        for _ in 0..<6 where focusedLabel(in: app) != "ANSEHEN" {
+            XCUIRemote.shared.press(.left)
+            usleep(400_000)
+        }
+        print("FRAMES-UI Ansehen Fokus: \(focusedLabel(in: app))")
+        XCUIRemote.shared.press(.select)
+        #else
+        watch.tap()
+        #endif
+        sleep(1)
+        print("FRAMES-UI Ansehen danach: \(status.label)")
+        XCTAssertTrue(status.label.contains("zaehler=-"), "Nach „Ansehen“ läuft der Verlauf weiter: \(status.label)")
+        XCTAssertTrue(status.label.contains("taste=recap"), "Nach „Ansehen“ ist die Taste weg: \(status.label)")
+        sleep(2)
+        snap("38-Skip-Ansehen")
+
+        // Das Intro danach springt wieder von selbst.
+        XCTAssertTrue(wait(for: "taste=intro", in: status, seconds: 30), "Keine Taste für das Intro: \(status.label)")
+        sleep(2)
+        snap("39-Skip-Intro-Verlauf")
+        var jumped = false
+        for _ in 0..<24 where !jumped {
+            jumped = time(in: status.label) >= 24
+            if !jumped { usleep(500_000) }
+        }
+        XCTAssertTrue(jumped, "Das Intro wurde nicht übersprungen: \(status.label)")
+    }
+
+    // MARK: Overhaul
+
+    /// Home mit breiten Kacheln und Bühne, Reihen vom Jellyfin-Server (Testdienst), Detailseite mit Logo,
+    /// Cover und unbeschnittenem Hintergrund, Quellenliste mit der eigenen Datei vom Server ganz oben.
+    func testOverhaul() {
+        for layout in ["landscape", "poster"] {
+            let app = XCUIApplication()
+            app.launchArguments = [
+                "-frames-gast", "-frames-beispielquellen", "-frames-jellyfin-demo", "-frames-home", layout, "-frames-start", "stapel",
+            ]
+            app.launch()
+            guard waitForContent(in: app, seconds: 60) else {
+                XCTFail("Home ist mit \(layout) nicht erschienen.")
+                app.terminate()
+                continue
+            }
+            sleep(6)
+            snap("60-\(layout)-1-Home")
+            note("Overhaul Home \(layout)", texts(in: app))
+            if layout == "landscape" {
+                sleep(8)
+                snap("60-\(layout)-2-Home-Buehne-weiter")
+                browse(in: app)
+                snap("60-\(layout)-3-Home-Reihen")
+                #if os(tvOS)
+                for _ in 0..<8 { XCUIRemote.shared.press(.up); usleep(300_000) }
+                #endif
+            }
+            openFirstTitle(in: app)
+            sleep(3)
+            snap("60-\(layout)-4-Detail-Auftritt")
+            sleep(4)
+            snap("60-\(layout)-5-Detail")
+            note("Overhaul Detail \(layout)", texts(in: app))
+            let play = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'ABSPIELEN' OR label CONTAINS[c] 'WEITER'")).firstMatch
+            if layout == "landscape", play.waitForExistence(timeout: 15) {
+                activate(play, in: app)
+                sleep(5)
+                snap("60-\(layout)-6-Quellen")
+                note("Overhaul Quellen", texts(in: app))
+                goBack(in: app)
+            }
+            goBack(in: app)
+            sleep(2)
+            print("FRAMES-UI Overhaul \(layout) aufgenommen")
+            app.terminate()
         }
     }
 

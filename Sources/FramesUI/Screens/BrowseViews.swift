@@ -11,12 +11,14 @@ struct PosterCard: View {
     var shape: PosterShape = .poster
     var progress: Double?
     var width: CGFloat = Signal.pt(240)
+    /// Weitere Adressen, falls das Poster nicht lädt, etwa Metahub hinter dem Jellyfin-Server.
+    var fallbacks: [URL] = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: Signal.pt(12)) {
             ZStack(alignment: .bottom) {
                 Rectangle().fill(Signal.Palette.panel)
-                FadingImage(url: poster) {
+                ChainedImage(urls: ArtworkChoices.unique([poster] + fallbacks)) {
                     Text(title)
                         .font(.signal(20, .semibold))
                         .foregroundStyle(Signal.Palette.textMuted)
@@ -83,6 +85,228 @@ struct MediaRow<Item: Identifiable, Card: View>: View {
     }
 }
 
+/// Breite Kachel wie bei Google TV: Szenenbild, darauf unten links das Logo des Titels, darunter eine Zeile in Mono.
+struct LandscapeCard: View {
+    let title: String
+    let images: [URL]
+    let logos: [URL]
+    var subtitle: String?
+    var progress: Double?
+    var width: CGFloat = Signal.pt(440)
+    @Environment(\.isFocused) private var isFocused
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Signal.pt(12)) {
+            ZStack(alignment: .bottomLeading) {
+                Rectangle().fill(Signal.Palette.panel)
+                ChainedImage(urls: images) {
+                    Text(title)
+                        .font(.signal(22, .semibold))
+                        .foregroundStyle(Signal.Palette.textMuted)
+                        .padding(Signal.pt(16))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                LinearGradient(
+                    stops: [.init(color: .clear, location: 0.35), .init(color: .black.opacity(0.78), location: 1)],
+                    startPoint: .top, endPoint: .bottom
+                )
+                TitleLogo(title: title, urls: logos, maxWidth: width * 0.56, maxHeight: width * 0.2, fontSize: 30)
+                    .padding(.horizontal, Signal.pt(18))
+                    .padding(.bottom, Signal.pt(progress == nil ? 16 : 24))
+                if let progress {
+                    GeometryReader { proxy in
+                        ZStack(alignment: .leading) {
+                            Rectangle().fill(Color.white.opacity(0.25))
+                            Rectangle().fill(Signal.Palette.limeFill).frame(width: proxy.size.width * progress)
+                        }
+                    }
+                    .frame(height: max(3, Signal.pt(5)))
+                    .padding(.horizontal, Signal.pt(18))
+                    .padding(.bottom, Signal.pt(12))
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+                }
+            }
+            .frame(width: width, height: width * 9 / 16)
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay { RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Signal.Palette.line, lineWidth: 1) }
+
+            Text((subtitle ?? title).uppercased())
+                .font(.signalMono(15))
+                .foregroundStyle(isFocused ? Signal.Palette.text : Signal.Palette.textMuted)
+                .lineLimit(1)
+                .frame(width: width, alignment: .leading)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(title)
+    }
+}
+
+/// Kachel für einen Titel aus einem Katalog, je nach Einstellung hoch oder breit.
+struct MetaCard: View {
+    let meta: Meta
+    var progress: Double?
+    var subtitle: String?
+    var landscape: URL?
+
+    var body: some View {
+        let art = ArtworkChoices(meta: meta)
+        if SignalAppearance.shared.homeLayout == .landscape {
+            LandscapeCard(
+                title: meta.name, images: ArtworkChoices.unique([landscape] + art.landscapes), logos: art.logos,
+                subtitle: subtitle ?? Self.line(for: meta), progress: progress
+            )
+        } else {
+            PosterCard(title: meta.name, poster: meta.poster, shape: meta.posterShape, progress: progress, fallbacks: art.posters)
+        }
+    }
+
+    /// „FILM · 2024 · DRAMA“
+    static func line(for meta: Meta) -> String {
+        let kind = meta.type == "series" ? "Serie" : meta.type == "movie" ? "Film" : nil
+        return [kind, meta.releaseInfo, meta.genres.first].compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
+/// Die Bühne oben auf Home, wie bei Google TV: Titel aus dem ersten Katalog wechseln alle acht Sekunden.
+/// Bild, Logo und Text wechseln mit eigener Bewegung, die Striche unten füllen sich bis zum nächsten Titel.
+struct HomeHero: View {
+    let ref: CatalogRef
+    @Environment(AppModel.self) private var model
+    @State private var metas: [Meta] = []
+    @State private var index = 0
+    @State private var cycle = 0
+    @State private var fill: CGFloat = 0
+    @FocusState private var focused: Bool
+
+    private static let seconds = 8.0
+
+    private var height: CGFloat {
+        #if os(tvOS)
+        return 640
+        #else
+        return max(300, Signal.pt(640))
+        #endif
+    }
+
+    var body: some View {
+        ZStack(alignment: .bottomLeading) {
+            if let meta = metas.indices.contains(index) ? metas[index] : nil {
+                let art = ArtworkChoices(meta: meta)
+                ChainedImage(urls: art.backgrounds) { Color.clear }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .clipped()
+                    .id("bild-\(meta.id)")
+                    .transition(.asymmetric(
+                        insertion: .opacity.combined(with: .scale(scale: 1.08, anchor: .trailing)),
+                        removal: .opacity
+                    ))
+                LinearGradient(
+                    stops: [.init(color: Signal.Palette.background.opacity(0.95), location: 0),
+                            .init(color: Signal.Palette.background.opacity(0.55), location: 0.45),
+                            .init(color: .clear, location: 0.8)],
+                    startPoint: .leading, endPoint: .trailing
+                )
+                LinearGradient(colors: [.clear, Signal.Palette.background], startPoint: .center, endPoint: .bottom)
+
+                content(meta, art: art)
+                    .id("text-\(meta.id)")
+                    .transition(.asymmetric(
+                        insertion: .opacity.combined(with: .offset(x: Signal.pt(60))),
+                        removal: .opacity.combined(with: .offset(x: -Signal.pt(30)))
+                    ))
+            } else {
+                Signal.Palette.panel.opacity(0.4)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: height)
+        .clipped()
+        .animation(Signal.Motion.hero, value: index)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("home-buehne")
+        #if os(iOS)
+        .gesture(DragGesture(minimumDistance: 30).onEnded { value in
+            guard !metas.isEmpty, abs(value.translation.width) > abs(value.translation.height) else { return }
+            advance(by: value.translation.width < 0 ? 1 : -1)
+        })
+        #endif
+        .task(id: ref.id) {
+            guard metas.isEmpty else { return }
+            let page = try? await model.content.catalog(ref)
+            let picked = (page?.metas ?? []).filter { $0.background != nil || Artwork.imdbID(from: $0.id) != nil }.prefix(6)
+            withAnimation(Signal.Motion.hero) { metas = Array(picked) }
+            cycle += 1
+        }
+        .task(id: cycle) {
+            guard !metas.isEmpty else { return }
+            fill = 0
+            withAnimation(.linear(duration: Self.seconds)) { fill = 1 }
+            try? await Task.sleep(for: .seconds(Self.seconds))
+            guard !Task.isCancelled else { return }
+            advance(by: 1)
+        }
+    }
+
+    private func advance(by step: Int) {
+        guard !metas.isEmpty else { return }
+        withAnimation(Signal.Motion.hero) {
+            index = (index + step + metas.count) % metas.count
+        }
+        cycle += 1
+    }
+
+    private func content(_ meta: Meta, art: ArtworkChoices) -> some View {
+        VStack(alignment: .leading, spacing: Signal.pt(18)) {
+            SignalEyebrow("\(ref.title) // \(meta.type == "series" ? "Serien" : "Filme")")
+            TitleLogo(title: meta.name, urls: art.logos, maxWidth: Signal.pt(620), maxHeight: Signal.pt(190), fontSize: 80)
+            let facts = [meta.releaseInfo, meta.runtime, meta.imdbRating.map { "IMDb \($0)" }].compactMap { $0 }
+            if !facts.isEmpty {
+                Text(facts.joined(separator: "  ·  ").uppercased())
+                    .font(.signalMono(18))
+                    .foregroundStyle(Signal.Palette.textSoft)
+            }
+            if let description = meta.description {
+                Text(description)
+                    .font(.signal(22))
+                    .foregroundStyle(Signal.Palette.textSoft)
+                    .lineLimit(2)
+                    .frame(maxWidth: Signal.pt(760), alignment: .leading)
+            }
+            HStack(spacing: Signal.pt(20)) {
+                NavigationLink(value: MetaRoute(meta)) {
+                    Text("▶  ANSEHEN")
+                }
+                .buttonStyle(SignalButtonStyle(.primary))
+                .heroSource(id: meta.id)
+                .focused($focused)
+                .accessibilityIdentifier("buehne-ansehen")
+                pager
+            }
+            .padding(.top, Signal.pt(6))
+        }
+        .padding(.horizontal, PageInsets.horizontal + Signal.pt(20))
+        .padding(.bottom, Signal.pt(40))
+    }
+
+    /// Ein Strich je Titel. Der aktuelle ist breiter und füllt sich bis zum Wechsel.
+    private var pager: some View {
+        HStack(spacing: Signal.pt(8)) {
+            ForEach(metas.indices, id: \.self) { position in
+                Capsule()
+                    .fill(Signal.Palette.textMuted.opacity(0.35))
+                    .frame(width: position == index ? Signal.pt(54) : Signal.pt(14), height: max(3, Signal.pt(5)))
+                    .overlay(alignment: .leading) {
+                        if position == index {
+                            Capsule().fill(Signal.Palette.lime).frame(width: Signal.pt(54) * fill)
+                        }
+                    }
+            }
+        }
+        .animation(Signal.Motion.select, value: index)
+        .accessibilityHidden(true)
+    }
+}
+
 // MARK: Home, Filme, Serien
 
 struct HomeView: View {
@@ -101,19 +325,50 @@ struct HomeView: View {
     var body: some View {
         let catalogs = model.addons.homeCatalogs(type: type)
         let resume = type == nil ? model.library.continueWatching : []
+        let wide = SignalAppearance.shared.homeLayout == .landscape
+        let shelves = model.jellyfinShelves.filter { shelf in
+            switch type {
+            case "movie": return shelf.id != "series"
+            case "series": return shelf.id != "movies"
+            default: return true
+            }
+        }
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Signal.pt(28)) {
-                SignalPageHeader(eyebrow: heading.0, title: heading.1)
-                    .padding(.horizontal, PageInsets.horizontal)
-                    .padding(.top, PageInsets.top)
+                if wide, let first = catalogs.first {
+                    HomeHero(ref: first)
+                        .padding(.bottom, -Signal.pt(20))
+                } else {
+                    SignalPageHeader(eyebrow: heading.0, title: heading.1)
+                        .padding(.horizontal, PageInsets.horizontal)
+                        .padding(.top, PageInsets.top)
+                }
 
                 if !resume.isEmpty {
                     MediaRow(title: "Weiter ansehen", items: resume) { item in
                         NavigationLink(value: MetaRoute(item)) {
-                            PosterCard(title: item.name, poster: item.poster, shape: item.posterShape, progress: item.progress)
+                            if wide {
+                                let art = ArtworkChoices(item: item)
+                                LandscapeCard(title: item.name, images: art.landscapes, logos: art.logos, subtitle: item.name, progress: item.progress)
+                            } else {
+                                PosterCard(title: item.name, poster: item.poster, shape: item.posterShape, progress: item.progress)
+                            }
                         }
                         .buttonStyle(SignalCardButtonStyle())
+                        .heroSource(id: item.id)
                     }
+                    .rowEntrance(0)
+                }
+
+                ForEach(Array(shelves.enumerated()), id: \.element.id) { position, shelf in
+                    MediaRow(title: shelf.title, items: shelf.items) { entry in
+                        NavigationLink(value: MetaRoute(entry.meta)) {
+                            MetaCard(meta: entry.meta, progress: entry.progress, subtitle: entry.subtitle, landscape: entry.landscape)
+                        }
+                        .buttonStyle(SignalCardButtonStyle())
+                        .heroSource(id: entry.meta.id)
+                    }
+                    .rowEntrance(position + 1)
                 }
 
                 if catalogs.isEmpty {
@@ -135,6 +390,29 @@ struct HomeView: View {
         }
         .scrollIndicators(.hidden)
         .signalPage()
+        .ignoresSafeArea(edges: wide ? .top : [])
+    }
+}
+
+extension View {
+    /// Reihen setzen beim ersten Erscheinen nacheinander ein, jede ein Stück später und von weiter unten.
+    func rowEntrance(_ position: Int) -> some View {
+        modifier(RowEntrance(position: position))
+    }
+}
+
+private struct RowEntrance: ViewModifier {
+    let position: Int
+    @State private var shown = false
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(shown ? 1 : 0)
+            .offset(y: shown ? 0 : Signal.pt(36))
+            .onAppear {
+                guard !shown else { return }
+                withAnimation(Signal.Motion.staggered(min(position, 4))) { shown = true }
+            }
     }
 }
 
@@ -162,16 +440,19 @@ private struct CatalogRow: View {
                 if !metas.isEmpty {
                     MediaRow(title: title, items: metas) { meta in
                         NavigationLink(value: MetaRoute(meta)) {
-                            PosterCard(title: meta.name, poster: meta.poster, shape: meta.posterShape)
+                            MetaCard(meta: meta)
                         }
                         .buttonStyle(SignalCardButtonStyle())
+                        .heroSource(id: meta.id)
                     }
                     // Die Reihe rückt beim Erscheinen ein Stück nach oben, statt nur aufzublenden.
-                    .transition(.opacity.combined(with: .offset(y: Signal.pt(24))))
+                    .transition(.opacity.combined(with: .offset(y: Signal.pt(40))).combined(with: .scale(scale: 0.98, anchor: .topLeading)))
                 }
             } else {
                 // Platzhalter in Reihenhöhe, damit die Seite beim Laden nicht springt.
-                Color.clear.frame(height: Signal.pt(240) * 1.5 + Signal.pt(120))
+                Color.clear.frame(height: SignalAppearance.shared.homeLayout == .landscape
+                    ? Signal.pt(440) * 9 / 16 + Signal.pt(120)
+                    : Signal.pt(240) * 1.5 + Signal.pt(120))
             }
         }
         .animation(Signal.Motion.appear, value: metas?.count)
@@ -206,6 +487,7 @@ struct LibraryView: View {
                                 PosterCard(title: item.name, poster: item.poster, shape: item.posterShape, progress: item.progress)
                             }
                             .buttonStyle(SignalCardButtonStyle())
+                            .heroSource(id: item.id)
                         }
                     }
                 }
@@ -268,6 +550,7 @@ struct SearchView: View {
                             PosterCard(title: meta.name, poster: meta.poster, shape: meta.posterShape)
                         }
                         .buttonStyle(SignalCardButtonStyle())
+                        .heroSource(id: meta.id)
                     }
                 }
             }

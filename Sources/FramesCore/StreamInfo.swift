@@ -46,7 +46,7 @@ public struct StreamInfo: Sendable, Hashable {
 
     /// Der Dienst, der die Datei ausliefert: ein Debrid-Dienst oder Webtor.
     public enum Service: String, Sendable, Codable, CaseIterable, Comparable {
-        case realDebrid, allDebrid, premiumize, debridLink, torBox, offcloud, easyDebrid, webtor
+        case realDebrid, allDebrid, premiumize, debridLink, torBox, offcloud, easyDebrid, webtor, jellyfin
 
         public static func < (lhs: Service, rhs: Service) -> Bool {
             allCases.firstIndex(of: lhs)! < allCases.firstIndex(of: rhs)!
@@ -63,6 +63,7 @@ public struct StreamInfo: Sendable, Hashable {
             case .offcloud: return "OC"
             case .easyDebrid: return "ED"
             case .webtor: return "WEBTOR"
+            case .jellyfin: return "JF"
             }
         }
 
@@ -76,6 +77,7 @@ public struct StreamInfo: Sendable, Hashable {
             case .offcloud: return "Offcloud"
             case .easyDebrid: return "EasyDebrid"
             case .webtor: return "Webtor"
+            case .jellyfin: return "Jellyfin"
             }
         }
     }
@@ -181,13 +183,13 @@ public struct StreamInfo: Sendable, Hashable {
 
         // Schreibweisen der verbreiteten Debrid-Addons: „[RD+]“ oder Blitz für vorhanden, „[RD download]“ oder Pfeil für nicht.
         // Webtor schreibt „[P2P]“, wenn die Datei erst aus dem Schwarm geholt werden muss.
-        if has(#"\[(rd|ad|pm|dl|tb|oc|ed)\+\]"#) || text.contains("⚡") { isCached = true }
+        if has(#"\[(rd|ad|pm|dl|tb|oc|ed)\+\]"#) || has(#"\[jf\]"#) || text.contains("⚡") { isCached = true }
         else if has(#"\[(rd|ad|pm|dl|tb|oc|ed) download\]"#) || has(#"\[p2p\]"#) || text.contains("⬇") || text.contains("⏳") { isCached = false }
     }
 
     private static let serviceTags: [(String, Service)] = [
         ("rd", .realDebrid), ("ad", .allDebrid), ("pm", .premiumize), ("dl", .debridLink),
-        ("tb", .torBox), ("oc", .offcloud), ("ed", .easyDebrid), ("wt", .webtor),
+        ("tb", .torBox), ("oc", .offcloud), ("ed", .easyDebrid), ("wt", .webtor), ("jf", .jellyfin),
     ]
 
     private static let serviceNames: [(String, Service)] = [

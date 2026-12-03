@@ -32,6 +32,14 @@ public final class AppModel {
     /// Konto und Premium-Stand, wie Real-Debrid sie zuletzt gemeldet hat.
     public private(set) var realDebridUser: RealDebridUser?
 
+    /// Der eigene Jellyfin-Server, wenn verbunden: dritte Quelle neben Addons und Webtor.
+    public private(set) var jellyfin: JellyfinServer?
+    /// Reihen für Home: angefangen und neu auf dem Server.
+    private(set) var jellyfinShelves: [JellyfinShelf] = []
+    /// Eigener TMDB-Schlüssel für Logos in der eigenen Sprache und Hintergründe ohne Text.
+    public private(set) var tmdbKey: String?
+    @ObservationIgnored private var artworkCache: [String: Artwork] = [:]
+
     public let content: ContentService
     /// Alle Anfragen der App laufen hierüber. In der Vorführung der Einrichtung antwortet ein Testdienst.
     let http: any HTTPTransport
@@ -60,6 +68,8 @@ public final class AppModel {
         self.settings = store.loadSettings()
         if TestHooks.playsEpisodes {
             settings.introSkip = TestHooks.autoSkip ? .automatic : .showButton
+            settings.recapSkip = settings.introSkip
+            settings.autoSkipDelay = .five
         }
     }
 
@@ -68,6 +78,11 @@ public final class AppModel {
         guard phase == .launching else { return }
         if TestHooks.isGuest {
             isGuest = true
+            #if DEBUG
+            if TestHooks.jellyfinDemo {
+                jellyfin = SetupDemoTransport.jellyfinServer(deviceID: store.deviceID)
+            }
+            #endif
             phase = .ready
             await refresh()
             return
@@ -79,6 +94,13 @@ public final class AppModel {
         if let saved = store.loadRealDebrid() {
             attachRealDebrid(saved)
         }
+        jellyfin = store.loadJellyfin()
+        tmdbKey = store.loadTMDBKey()
+        #if DEBUG
+        if TestHooks.jellyfinDemo, jellyfin == nil {
+            jellyfin = SetupDemoTransport.jellyfinServer(deviceID: store.deviceID)
+        }
+        #endif
         if let login = TestHooks.login {
             phase = .loggedOut
             await self.login(email: login.email, password: login.password)
@@ -144,8 +166,10 @@ public final class AppModel {
         do {
             async let loadedAddons = api.addonCollection(authKey: key)
             async let loadedLibrary = Self.loadLibrary(api, authKey: key)
+            async let shelves: Void = await refreshJellyfin()
             addons = try await loadedAddons
             library = await loadedLibrary ?? library
+            await shelves
             syncTopShelf()
             lastSync = Date()
             errorMessage = nil
@@ -316,10 +340,118 @@ public final class AppModel {
         return StreamLinkResolver(torrents: { try await resolver.resolve($0) })
     }
 
-    /// Quellen aller Addons für einen Titel. Mit Real-Debrid werden Torrents darunter abspielbar.
-    func streams(type: String, id: String) async -> [SourcedStream] {
-        let all = await content.streams(type: type, id: id, addons: addons)
-        return TorrentStreams.prepare(all, videoID: id, debrid: isRealDebridConnected)
+    /// Quellen aller Addons für einen Titel, dazu die Fassungen auf dem Jellyfin-Server.
+    /// Mit Real-Debrid werden Torrents darunter abspielbar.
+    func streams(type: String, id: String, name: String = "", year: Int? = nil) async -> [SourcedStream] {
+        let onlyJellyfin = id.hasPrefix(Jellyfin.idPrefix)
+        let content = content, addons = addons
+        async let fromAddons: [SourcedStream] = onlyJellyfin ? [] : await content.streams(type: type, id: id, addons: addons)
+        async let fromServer = await jellyfinStreams(type: type, id: id, name: name, year: year)
+        let all = await fromAddons
+        let own = await fromServer
+        return own + TorrentStreams.prepare(all, videoID: id, debrid: isRealDebridConnected)
+    }
+
+    func jellyfinStreams(type: String, id: String, name: String, year: Int?) async -> [SourcedStream] {
+        guard let client = jellyfinClient else { return [] }
+        let found = (try? await client.streams(videoID: id, type: type, name: name, year: year)) ?? []
+        return found.enumerated().map { SourcedStream(stream: $1, addonName: Jellyfin.sourceName, index: $0) }
+    }
+
+    /// Details zu einem Titel: vom Jellyfin-Server, wenn er nur dort liegt, sonst von den Addons.
+    func meta(type: String, id: String) async throws -> Meta {
+        guard id.hasPrefix(Jellyfin.idPrefix) else {
+            return try await content.meta(type: type, id: id, addons: addons)
+        }
+        guard let client = jellyfinClient else {
+            throw FramesError.api(code: nil, message: "Verbinde deinen Jellyfin-Server, um diesen Titel zu öffnen.")
+        }
+        let itemID = id.dropFirst(Jellyfin.idPrefix.count).split(separator: ":").first.map(String.init) ?? ""
+        guard let item = try await client.item(id: itemID) else {
+            throw FramesError.api(code: nil, message: "Der Titel liegt nicht mehr auf dem Jellyfin-Server.")
+        }
+        let episodes = item.isSeries ? try await client.episodes(seriesID: item.id) : []
+        return client.meta(for: item, episodes: episodes)
+    }
+
+    // MARK: Jellyfin
+
+    public var isJellyfinConnected: Bool { jellyfin != nil }
+
+    static var deviceName: String {
+        #if os(tvOS)
+        return "Apple TV"
+        #elseif os(macOS)
+        return "Mac"
+        #else
+        return "iPhone"
+        #endif
+    }
+
+    var jellyfinClient: JellyfinClient? {
+        jellyfin.map { JellyfinClient(server: $0, deviceName: Self.deviceName, http: http) }
+    }
+
+    /// Für die Anmeldung in der Einrichtung. `nil`, wenn die Adresse keine ist.
+    func jellyfinAuth(address: String) -> JellyfinAuth? {
+        guard let url = Jellyfin.normalize(address) else { return nil }
+        return JellyfinAuth(baseURL: url, deviceName: Self.deviceName, deviceID: store.deviceID, http: http)
+    }
+
+    func connectJellyfin(_ server: JellyfinServer) async {
+        if persists { store.saveJellyfin(server) }
+        jellyfin = server
+        await refreshJellyfin()
+    }
+
+    public func disconnectJellyfin() {
+        if persists { store.saveJellyfin(nil) }
+        jellyfin = nil
+        jellyfinShelves = []
+    }
+
+    /// Holt „Weiter ansehen“ und die neuesten Filme und Serien vom Server. Fällt er aus, bleibt Home wie es ist.
+    func refreshJellyfin() async {
+        guard let client = jellyfinClient else { return }
+        async let resume = try? await client.resume()
+        async let movies = try? await client.latest(type: "movie")
+        async let shows = try? await client.latest(type: "series")
+        let (r, m, s) = await (resume, movies, shows)
+        if r == nil, m == nil, s == nil {
+            // Erreichbarkeit prüfen: abgelaufenes Token heißt neu verbinden, ein schlafender Server nicht.
+            do {
+                _ = try await client.resume(limit: 1)
+            } catch JellyfinError.unauthorized {
+                disconnectJellyfin()
+                errorMessage = JellyfinError.unauthorized.errorDescription
+            } catch {}
+            return
+        }
+        var shelves: [JellyfinShelf] = []
+        let name = client.server.serverName
+        if let r, !r.isEmpty { shelves.append(JellyfinShelf(id: "resume", title: "\(name) // Weiter ansehen", items: r.map { JellyfinShelf.Entry($0, client: client) })) }
+        if let m, !m.isEmpty { shelves.append(JellyfinShelf(id: "movies", title: "\(name) // Neue Filme", items: m.map { JellyfinShelf.Entry($0, client: client) })) }
+        if let s, !s.isEmpty { shelves.append(JellyfinShelf(id: "series", title: "\(name) // Neue Serien", items: s.map { JellyfinShelf.Entry($0, client: client) })) }
+        jellyfinShelves = shelves
+    }
+
+    // MARK: Bilder
+
+    public func setTMDBKey(_ key: String?) {
+        let trimmed = key?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let value = (trimmed?.isEmpty ?? true) ? nil : trimmed
+        if persists { store.saveTMDBKey(value) }
+        tmdbKey = value
+        artworkCache = [:]
+    }
+
+    /// Bilder in besserer Fassung, wenn ein TMDB-Schlüssel hinterlegt ist. Merkt sich jedes Ergebnis.
+    func enhancedArtwork(for meta: Meta) async -> Artwork? {
+        guard let key = tmdbKey, let imdb = Artwork.imdbID(from: meta.id) else { return nil }
+        if let cached = artworkCache[imdb] { return cached }
+        let found = try? await TMDBArtwork(key: key, http: http).artwork(imdbID: imdb, series: meta.type == "series")
+        artworkCache[imdb] = found ?? Artwork()
+        return found
     }
 
     public func saveSettings() {
@@ -342,6 +474,34 @@ public final class AppModel {
         }
         return (error as? LocalizedError)?.errorDescription ?? "Das hat nicht geklappt."
     }
+}
+
+/// Eine Reihe vom Jellyfin-Server für Home.
+struct JellyfinShelf: Identifiable, Equatable {
+    struct Entry: Identifiable, Equatable {
+        let id: String
+        let meta: Meta
+        /// Breites Bild: bei Folgen das Szenenbild der Folge.
+        let landscape: URL?
+        let progress: Double?
+        /// Bei Folgen „S02 E04 · Titel“.
+        let subtitle: String?
+
+        init(_ item: JellyfinItem, client: JellyfinClient) {
+            id = item.id
+            meta = client.meta(for: item)
+            landscape = client.landscapeURL(for: item)
+            progress = item.progress
+            subtitle = item.isEpisode
+                ? [item.season.flatMap { s in item.episode.map { String(format: "S%02d E%02d", s, $0) } }, item.name]
+                    .compactMap { $0 }.joined(separator: " · ")
+                : item.year.map(String.init)
+        }
+    }
+
+    let id: String
+    let title: String
+    let items: [Entry]
 }
 
 public struct AddonInstallFailure: Error, Equatable {

@@ -12,8 +12,6 @@ import FramesCore
 final class EpisodeFlow {
     /// Sekunden, die der Countdown zur nächsten Folge läuft.
     static let countdown = 10
-    /// Sekunden, bis Rückblick oder Intro im Modus „Automatisch“ übersprungen werden.
-    static let skipCountdown = 5
 
     enum CardState: Equatable {
         /// Der Abspann läuft, die nächste Folge startet, wenn der Zähler null erreicht.
@@ -81,10 +79,8 @@ final class EpisodeFlow {
             try? await Task.sleep(for: .milliseconds(500))
         }
         guard self.route?.item.videoId == item.videoId else { return }
-        let content = model.content
-        let addons = model.addons
         async let loadedMeta: Meta? = known == nil
-            ? try? await content.meta(type: item.type, id: item.metaId, addons: addons)
+            ? try? await model.meta(type: item.type, id: item.metaId)
             : known
         async let loadedSegments = Self.segments(for: item.videoId)
         let (newMeta, newSegments) = await (loadedMeta, loadedSegments)
@@ -137,18 +133,19 @@ final class EpisodeFlow {
 
     /// Bei jeder neuen Zeit: Taste für Rückblick oder Intro, im Modus „Automatisch“ mit Countdown, Karte im Abspann.
     func update(time: Double, duration: Double, isScrubbing: Bool, settings: PlaybackSettings) {
-        let skippable = settings.introSkip == .off ? nil : segments.skippable(at: time, duration: duration)
+        let found = segments.skippable(at: time, duration: duration)
+        let skippable = found.flatMap { settings.skipMode(for: $0.kind) == .off ? nil : $0 }
         if skippable != activeSkip {
             cancelSkipCountdown()
             withAnimation(Signal.Motion.sheet) { activeSkip = skippable }
         }
-        if let segment = skippable, settings.introSkip == .automatic {
+        if let segment = skippable, settings.skipMode(for: segment.kind) == .automatic {
             if isScrubbing {
                 // Wer selbst spult, entscheidet: für diesen Abschnitt bleibt es bei der Taste.
                 if skipTask != nil { autoSkipped.insert(segment.start) }
                 cancelSkipCountdown()
             } else if skipTask == nil, !autoSkipped.contains(segment.start) {
-                startSkipCountdown(for: segment)
+                startSkipCountdown(for: segment, seconds: settings.autoSkipDelay.rawValue)
             }
         }
 
@@ -165,9 +162,9 @@ final class EpisodeFlow {
         if time >= creditsAt - 60 { prefetchNext(settings: settings) }
     }
 
-    /// Die Taste füllt sich in fünf Sekunden, dann wird gesprungen. Pausiert, steht der Countdown.
-    private func startSkipCountdown(for segment: MediaSegment) {
-        let total = Self.skipCountdown
+    /// Die Taste füllt sich in der eingestellten Zeit, dann wird gesprungen. Pausiert, steht der Countdown.
+    private func startSkipCountdown(for segment: MediaSegment, seconds: Int) {
+        let total = max(1, seconds)
         skipRemaining = total
         skipProgress = 0
         withAnimation(.linear(duration: 1)) { skipProgress = 1 / Double(total) }
@@ -195,6 +192,14 @@ final class EpisodeFlow {
         skipTask = nil
         skipProgress = nil
         skipRemaining = nil
+    }
+
+    /// „Ansehen“: der automatische Sprung entfällt für diesen Abschnitt. Die Taste bleibt, man kann also
+    /// doch noch springen, nur eben selbst.
+    func watchSegment() {
+        guard let activeSkip else { return }
+        autoSkipped.insert(activeSkip.start)
+        cancelSkipCountdown()
     }
 
     /// Springt über Rückblick oder Intro, per Taste oder nach dem Countdown.
@@ -296,17 +301,13 @@ final class EpisodeFlow {
         item.videoId = meta.streamId(for: video)
         item.subtitle = [video.code, video.title].compactMap { $0 }.joined(separator: " · ")
         let origin = route.origin
-        let content = model.content
-        let addons = model.addons
-        let debrid = model.isRealDebridConnected
-        return Task {
+        return Task { [weak model] in
             let streams: [SourcedStream]
             if let sample = TestHooks.episodeStreams {
                 streams = sample
             } else {
-                streams = TorrentStreams.prepare(
-                    await content.streams(type: item.type, id: item.videoId, addons: addons), videoID: item.videoId, debrid: debrid
-                )
+                // Auch Folgen vom Jellyfin-Server: die nächste kommt dann wieder von dort.
+                streams = await model?.streams(type: item.type, id: item.videoId, name: item.name, year: item.year) ?? []
             }
             guard let pick = StreamRanker.continuation(streams, after: origin, preferences: settings),
                   let url = pick.stream.playableURL else { return nil }

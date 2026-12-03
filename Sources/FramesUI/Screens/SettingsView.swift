@@ -23,14 +23,14 @@ struct SettingsView: View {
                 SettingRow("Bildvorschau beim Spulen", detail: "Vorschaubild mit Zeitmarke über der Zeitleiste") {
                     SignalSegments([(true, "AN"), (false, "AUS")], selection: $model.settings.scrubPreview)
                 }
-                SettingRow(
-                    "Intro und Rückblick überspringen",
-                    detail: "Taste: Einblendung zum Antippen · Auto: Taste füllt sich, nach \(EpisodeFlow.skipCountdown) Sekunden wird gesprungen"
-                ) {
-                    SignalSegments(
-                        [(IntroSkipMode.showButton, "TASTE"), (IntroSkipMode.automatic, "AUTO"), (IntroSkipMode.off, "AUS")],
-                        selection: $model.settings.introSkip
-                    )
+                SettingRow("Intro überspringen", detail: "Automatisch: die Taste füllt sich, dann wird gesprungen. Mit „Ansehen“ bleibst du drin") {
+                    SignalSegments(IntroSkipMode.allCases.map { ($0, $0.label) }, selection: $model.settings.introSkip)
+                }
+                SettingRow("Rückblick überspringen", detail: "„Was bisher geschah“ am Anfang einer Folge") {
+                    SignalSegments(IntroSkipMode.allCases.map { ($0, $0.label) }, selection: $model.settings.recapSkip)
+                }
+                SettingRow("Wartezeit bis zum Sprung", detail: "So lange läuft der Verlauf auf der Taste") {
+                    SignalSegments(AutoSkipDelay.allCases.map { ($0, $0.label) }, selection: $model.settings.autoSkipDelay)
                 }
                 SettingRow("Nächste Folge automatisch", detail: "Countdown von \(EpisodeFlow.countdown) Sekunden, sobald der Abspann läuft") {
                     SignalSegments([(true, "AN"), (false, "AUS")], selection: $model.settings.autoplayNextEpisode)
@@ -54,6 +54,10 @@ struct SettingsView: View {
                 SettingRow("Tastenform", detail: "Kantig mit Rahmen oder rund als Kapsel") {
                     SignalSegments(SignalButtonLook.allCases.map { ($0, $0.label) }, selection: $appearance.buttonLook)
                 }
+                SettingRow("Kacheln auf Home", detail: "Poster hochkant oder breit mit Szenenbild und Logo, wie bei Google TV") {
+                    SignalSegments(SignalHomeLayout.allCases.map { ($0, $0.label) }, selection: $appearance.homeLayout)
+                }
+                TMDBKeyRow()
 
                 SpotifySettings()
 
@@ -73,7 +77,16 @@ struct SettingsView: View {
                 SettingRow("Webtor", detail: webtorText) {
                     EmptyView()
                 }
-                SettingRow("Einrichtung und Verbindungstest", detail: "Real-Debrid, Webtor und Addons Schritt für Schritt, am Ende ein Test") {
+                SettingRow("Jellyfin", detail: jellyfinText) {
+                    if model.isJellyfinConnected {
+                        Button("TRENNEN") { model.disconnectJellyfin() }
+                            .buttonStyle(SignalButtonStyle())
+                    } else {
+                        Button("VERBINDEN") { model.openSetup() }
+                            .buttonStyle(SignalButtonStyle(.primary))
+                    }
+                }
+                SettingRow("Einrichtung und Verbindungstest", detail: "Real-Debrid, Webtor, Jellyfin und Addons Schritt für Schritt, am Ende ein Test") {
                     Button("EINRICHTUNG ÖFFNEN") { model.openSetup() }
                         .buttonStyle(SignalButtonStyle())
                         .accessibilityIdentifier("einrichtung-oeffnen")
@@ -114,9 +127,62 @@ struct SettingsView: View {
         return Webtor.isSignedIn(webtor) ? "Verbunden über das Addon im Stremio-Konto" : "Installiert, aber ohne persönliche Adresse"
     }
 
+    private var jellyfinText: String {
+        guard let server = model.jellyfin else { return "Nicht verbunden · eigener Medienserver, optional" }
+        return "\(server.serverName) · \(server.userName) · \(server.url.host ?? "")"
+    }
+
     private var syncText: String {
         guard let date = model.lastSync else { return "Noch nicht synchronisiert" }
         return "\(model.library.library.count) Titel · \(date.formatted(date: .omitted, time: .shortened))"
+    }
+}
+
+/// Eigener TMDB-Schlüssel: Logos in deutscher Sprache und Hintergründe ohne Schrift, wie Jellyfin sie holt.
+/// Ohne Schlüssel kommen Logos und Hintergründe von Metahub.
+private struct TMDBKeyRow: View {
+    @Environment(AppModel.self) private var model
+    @State private var key = ""
+
+    var body: some View {
+        SettingRow(
+            "Bilder von TMDB",
+            detail: model.tmdbKey == nil
+                ? "Optional · mit eigenem Schlüssel deutsche Logos und Hintergründe ohne Text"
+                : "Aktiv · Logos und Hintergründe kommen zuerst von TMDB"
+        ) {
+            if model.tmdbKey != nil {
+                Button("ENTFERNEN") { model.setTMDBKey(nil) }
+                    .buttonStyle(SignalButtonStyle())
+            } else {
+                HStack(spacing: Signal.Control.spacing) {
+                    TextField("API-Schlüssel", text: $key)
+                        .font(.signalMono(18))
+                        .foregroundStyle(Signal.Palette.text)
+                        .autocorrectionDisabled()
+                        .onSubmit { save() }
+                        #if os(iOS)
+                        .textInputAutocapitalization(.never)
+                        #endif
+                        #if os(macOS)
+                        .textFieldStyle(.plain)
+                        #endif
+                        #if !os(tvOS)
+                        .padding(.horizontal, Signal.pt(26))
+                        .frame(minWidth: 200, maxWidth: 360, minHeight: Signal.Control.fieldHeight)
+                        .signalPanel()
+                        #endif
+                    Button("SICHERN") { save() }
+                        .buttonStyle(SignalButtonStyle(.primary))
+                        .disabled(key.trimmingCharacters(in: .whitespacesAndNewlines).count < 20)
+                }
+            }
+        }
+    }
+
+    private func save() {
+        model.setTMDBKey(key)
+        key = ""
     }
 }
 
