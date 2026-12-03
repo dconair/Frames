@@ -301,7 +301,7 @@ private struct StreamRow: View {
                 if isRecommended {
                     Text("EMPFOHLEN")
                         .font(.signalMono(14, .bold))
-                        .foregroundStyle(Signal.Palette.background)
+                        .foregroundStyle(Signal.Palette.onAccent)
                         .padding(.horizontal, Signal.pt(8))
                         .padding(.vertical, Signal.pt(3))
                         .background(Signal.Palette.limeFill, in: RoundedRectangle(cornerRadius: 3))

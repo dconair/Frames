@@ -45,7 +45,7 @@ struct DeepLinkPresenter: ViewModifier {
                 #endif
         }
         .background(Signal.Palette.background.ignoresSafeArea())
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(SignalAppearance.shared.isLight ? .light : .dark)
         .tint(Signal.Palette.lime)
         .environment(model)
         #if os(macOS)

@@ -63,6 +63,8 @@ jobs:
             -scheme Frames \
             -destination "id=$UDID" \
             -resultBundlePath ergebnis.xcresult \
+            -skip-testing:FramesUITests/FramesUITests/testFarbschemata \
+            -skip-testing:FramesUITests/FramesUITests/testFarbschemaWaehlen \
             -skipPackagePluginValidation 2>&1 \
             | tee xcodebuild.log \
             | grep -E "FRAMES-UI|error:|Test Case|Test Suite|TEST (SUCCEEDED|FAILED)|Executed|BUILD FAILED|Testing failed" || true
@@ -142,6 +144,47 @@ jobs:
         with:
           name: xray-${{ matrix.platform }}
           path: xray
+          if-no-files-found: ignore
+      # Läuft mit der festen Beispielliste, zeigt also nichts aus dem Konto.
+      - name: Farbschemata aufnehmen
+        if: success() || failure()
+        run: |
+          mkdir -p farben
+          xcrun simctl io "$UDID" recordVideo --codec h264 --force "farben/farbschemata-${{ matrix.platform }}.mp4" &
+          AUFNAHME=$!
+          sleep 3
+          xcodebuild test \
+            -project Frames.xcodeproj \
+            -scheme Frames \
+            -destination "id=$UDID" \
+            -only-testing:FramesUITests/FramesUITests/testFarbschemaWaehlen \
+            -only-testing:FramesUITests/FramesUITests/testFarbschemata \
+            -resultBundlePath farben.xcresult \
+            -skipPackagePluginValidation 2>&1 \
+            | grep -E "FRAMES-UI|error:|Test Case|TEST (SUCCEEDED|FAILED)" || true
+          kill -INT $AUFNAHME
+          wait $AUFNAHME || true
+          xcrun xcresulttool export attachments --path farben.xcresult --output-path farben/bilder || true
+          python3 - <<'PY'
+          import json, os
+          try:
+              manifest = json.load(open("farben/bilder/manifest.json"))
+          except Exception:
+              raise SystemExit(0)
+          for test in manifest:
+              for item in test.get("attachments", []):
+                  source = os.path.join("farben/bilder", item.get("exportedFileName", ""))
+                  name = item.get("suggestedHumanReadableName") or ""
+                  if os.path.isfile(source) and name:
+                      safe = "".join("-" if c in '/"`:<>|*?\r\n' else c for c in name)
+                      os.replace(source, os.path.join("farben/bilder", safe))
+          PY
+          ls -la farben farben/bilder || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: farben-${{ matrix.platform }}
+          path: farben
           if-no-files-found: ignore
       - name: Folgen aufnehmen
         if: success() || failure()

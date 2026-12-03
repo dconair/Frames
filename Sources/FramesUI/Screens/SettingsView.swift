@@ -47,9 +47,7 @@ struct SettingsView: View {
 
                 SignalSectionHeader("Einstellungen // Erscheinungsbild")
 
-                SettingRow("Farbthema", detail: "Farben der ganzen App") {
-                    SignalSegments(SignalColorTheme.allCases.map { ($0, $0.label) }, selection: $appearance.theme)
-                }
+                ColorThemePicker()
                 SettingRow("Schrift", detail: "Standard oder kantig wie auf einer Konsole") {
                     SignalSegments(SignalTypeface.allCases.map { ($0, $0.label) }, selection: $appearance.typeface)
                 }
