@@ -13,32 +13,49 @@ public struct SessionStore: Sendable {
         self.service = service
     }
 
-    private var baseQuery: [String: Any] {
+    private let setupKey = "frames.setupCompleted"
+
+    private func baseQuery(_ account: String) -> [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
-            kSecAttrAccount as String: "stremio",
+            kSecAttrAccount as String: account,
         ]
     }
 
-    public func loadSession() -> AuthSession? {
-        var query = baseQuery
+    private func load<Value: Decodable>(_ type: Value.Type, account: String) -> Value? {
+        var query = baseQuery(account)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var item: CFTypeRef?
         guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess, let data = item as? Data else {
             return nil
         }
-        return try? JSONDecoder().decode(AuthSession.self, from: data)
+        return try? JSONDecoder().decode(type, from: data)
     }
 
-    public func saveSession(_ session: AuthSession?) {
-        SecItemDelete(baseQuery as CFDictionary)
-        guard let session, let data = try? JSONEncoder().encode(session) else { return }
-        var query = baseQuery
+    private func save<Value: Encodable>(_ value: Value?, account: String) {
+        SecItemDelete(baseQuery(account) as CFDictionary)
+        guard let value, let data = try? JSONEncoder().encode(value) else { return }
+        var query = baseQuery(account)
         query[kSecValueData as String] = data
         query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
         SecItemAdd(query as CFDictionary, nil)
+    }
+
+    public func loadSession() -> AuthSession? { load(AuthSession.self, account: "stremio") }
+
+    public func saveSession(_ session: AuthSession?) { save(session, account: "stremio") }
+
+    /// Real-Debrid-Token liegen wie der Stremio-Schlüssel im Schlüsselbund.
+    public func loadRealDebrid() -> RealDebridCredentials? { load(RealDebridCredentials.self, account: "realdebrid") }
+
+    public func saveRealDebrid(_ credentials: RealDebridCredentials?) { save(credentials, account: "realdebrid") }
+
+    /// Ob die Ersteinrichtung einmal durchlaufen wurde. Danach startet die App direkt in Home.
+    public var isSetupCompleted: Bool {
+        get { UserDefaults.standard.bool(forKey: setupKey) }
+        nonmutating set { UserDefaults.standard.set(newValue, forKey: setupKey) }
     }
 
     public func loadSettings() -> PlaybackSettings {

@@ -120,6 +120,101 @@ final class FramesUITests: XCTestCase {
         snap("35-Player-aus-gefilterter-Liste")
     }
 
+    // MARK: Ersteinrichtung
+
+    /// Führt die Einrichtung einmal ganz durch: Anmeldung, Real-Debrid per Gerätecode, Webtor, Torrentio, Verbindungstest.
+    /// Stremio-Konto, Real-Debrid und Webtor beantwortet ein Testdienst in der App, Kataloge und Torrentio sind echt.
+    func testEinrichtung() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-frames-einrichtung"]
+        app.launch()
+
+        XCTAssertTrue(app.staticTexts["Mit Stremio anmelden"].waitForExistence(timeout: 30), "Die Anmeldung ist nicht erschienen.")
+        sleep(3)
+        snap("40-Einrichtung-Anmeldung")
+        let login = app.buttons.matching(NSPredicate(format: "label == 'ANMELDEN'")).firstMatch
+        press(login, in: app)
+
+        let title = app.staticTexts["einrichtung-titel"]
+        XCTAssertTrue(title.waitForExistence(timeout: 30), "Nach der Anmeldung fehlt die Einrichtung.")
+        sleep(2)
+        snap("41-Einrichtung-RealDebrid")
+        note("Einrichtung Real-Debrid", texts(in: app))
+
+        press(app.buttons["realdebrid-code"], in: app)
+        let code = app.staticTexts["realdebrid-geraetecode"]
+        XCTAssertTrue(code.waitForExistence(timeout: 20), "Der Gerätecode ist nicht erschienen.")
+        sleep(2)
+        snap("42-Einrichtung-Geraetecode")
+        print("FRAMES-UI Einrichtung Code: \(code.label)")
+        let connected = app.staticTexts["realdebrid-status"]
+        XCTAssertTrue(connected.waitForExistence(timeout: 40), "Real-Debrid wurde nicht verbunden.")
+        sleep(2)
+        snap("43-Einrichtung-RealDebrid-verbunden")
+        print("FRAMES-UI Einrichtung Real-Debrid: \(connected.label)")
+        next(in: app)
+
+        XCTAssertTrue(app.buttons["webtor-hinzufuegen"].waitForExistence(timeout: 10), "Der Webtor-Schritt fehlt.")
+        sleep(2)
+        snap("44-Einrichtung-Webtor")
+        press(app.buttons["webtor-hinzufuegen"], in: app)
+        let webtor = app.staticTexts["webtor-status"]
+        XCTAssertTrue(webtor.waitForExistence(timeout: 30), "Webtor wurde nicht eingerichtet.")
+        sleep(2)
+        snap("45-Einrichtung-Webtor-verbunden")
+        next(in: app)
+
+        let torrentio = app.buttons["torrentio-hinzufuegen"]
+        XCTAssertTrue(torrentio.waitForExistence(timeout: 10), "Der Vorschlag für Torrentio fehlt.")
+        sleep(2)
+        snap("46-Einrichtung-Addons")
+        press(torrentio, in: app)
+        let added = app.staticTexts["addons-meldung"]
+        XCTAssertTrue(added.waitForExistence(timeout: 40), "Nach „Torrentio hinzufügen“ kam keine Meldung.")
+        print("FRAMES-UI Einrichtung Addons: \(added.label)")
+        sleep(2)
+        snap("47-Einrichtung-Addons-Torrentio")
+        next(in: app)
+
+        let result = app.staticTexts["test-ergebnis"]
+        sleep(3)
+        snap("48-Einrichtung-Test-laeuft")
+        XCTAssertTrue(result.waitForExistence(timeout: 90), "Der Verbindungstest ist nicht fertig geworden.")
+        sleep(2)
+        snap("49-Einrichtung-Test-fertig")
+        note("Einrichtung Test", texts(in: app))
+        print("FRAMES-UI Einrichtung Ergebnis: \(result.label)")
+
+        press(app.buttons["einrichtung-fertig"], in: app)
+        XCTAssertTrue(waitForContent(in: app, seconds: 60), "Nach der Einrichtung sind keine Kataloge erschienen.")
+        sleep(4)
+        snap("50-Einrichtung-Home")
+    }
+
+    private func next(in app: XCUIApplication) {
+        press(app.buttons["einrichtung-weiter"], in: app)
+        sleep(2)
+    }
+
+    /// Drückt eine Taste: auf dem iPhone antippen, am Fernseher den Fokus hinbewegen und auswählen.
+    private func press(_ element: XCUIElement, in app: XCUIApplication) {
+        XCTAssertTrue(element.waitForExistence(timeout: 20), "Taste \(element) fehlt.")
+        #if os(tvOS)
+        let remote = XCUIRemote.shared
+        let route: [XCUIRemote.Button] = Array(repeating: .down, count: 8) + Array(repeating: .right, count: 4)
+            + Array(repeating: .up, count: 10) + Array(repeating: .left, count: 4)
+        for direction in route where !element.hasFocus {
+            remote.press(direction)
+            usleep(600_000)
+        }
+        print("FRAMES-UI Fokus: \(focusedLabel(in: app)) für \(element.label)")
+        remote.press(.select)
+        #else
+        for _ in 0..<4 where !element.isHittable { app.swipeUp() }
+        element.tap()
+        #endif
+    }
+
     // MARK: Echtes Konto
 
     /// Meldet sich mit dem Konto aus den Secrets an. Es werden weder Bilder noch Titel festgehalten.

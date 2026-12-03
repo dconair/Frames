@@ -10,7 +10,8 @@ import TVServices
 @Observable
 public final class AppModel {
     public enum Phase: Equatable {
-        case launching, loggedOut, ready
+        /// `setup` ist die geführte Ersteinrichtung nach der Anmeldung: Real-Debrid, Webtor, Addons, Test.
+        case launching, loggedOut, setup, ready
     }
 
     public private(set) var phase: Phase = .launching
@@ -26,17 +27,33 @@ public final class AppModel {
     /// Ein Titel, den ein Link von außen öffnen soll, etwa aus dem Top Shelf auf dem Apple TV.
     var deepLink: DeepLinkTarget?
 
+    /// Real-Debrid, wenn verbunden. Daran hängt, ob Torrents aus den Addons abspielbar sind.
+    public private(set) var realDebrid: RealDebridAccount?
+    /// Konto und Premium-Stand, wie Real-Debrid sie zuletzt gemeldet hat.
+    public private(set) var realDebridUser: RealDebridUser?
+
     public let content: ContentService
+    /// Alle Anfragen der App laufen hierüber. In der Vorführung der Einrichtung antwortet ein Testdienst.
+    let http: any HTTPTransport
     private let api: StremioAPI
     private let store: SessionStore
+    /// In der Vorführung bleibt nichts im Schlüsselbund liegen.
+    private var persists: Bool { !TestHooks.setupDemo }
     /// Nur in den automatischen Tests: ohne Konto, mit Stremios Grundausstattung an Addons.
     private var isGuest = false
 
+    public convenience init() {
+        let http = TestHooks.transport
+        self.init(http: http, api: StremioAPI(http: http), content: ContentService(client: AddonClient(http: http)))
+    }
+
     public init(
+        http: any HTTPTransport,
         api: StremioAPI = StremioAPI(),
         content: ContentService = ContentService(),
         store: SessionStore = SessionStore()
     ) {
+        self.http = http
         self.api = api
         self.content = content
         self.store = store
@@ -55,6 +72,13 @@ public final class AppModel {
             await refresh()
             return
         }
+        if TestHooks.setupDemo {
+            phase = .loggedOut
+            return
+        }
+        if let saved = store.loadRealDebrid() {
+            attachRealDebrid(saved)
+        }
         if let login = TestHooks.login {
             phase = .loggedOut
             await self.login(email: login.email, password: login.password)
@@ -65,7 +89,7 @@ public final class AppModel {
             return
         }
         session = saved
-        phase = .ready
+        phase = store.isSetupCompleted ? .ready : .setup
         await refresh()
     }
 
@@ -80,9 +104,14 @@ public final class AppModel {
         defer { isBusy = false }
         do {
             let newSession = try await api.login(email: email, password: password)
-            store.saveSession(newSession)
+            if persists { store.saveSession(newSession) }
             session = newSession
-            phase = .ready
+            // Die automatischen Tests mit Konto springen über die Einrichtung, die Vorführung zeigt sie.
+            if TestHooks.setupDemo {
+                phase = .setup
+            } else {
+                phase = store.isSetupCompleted || TestHooks.login != nil ? .ready : .setup
+            }
         } catch {
             errorMessage = Self.describe(error)
             return
@@ -92,7 +121,7 @@ public final class AppModel {
 
     public func logout() {
         let key = session?.authKey
-        store.saveSession(nil)
+        if persists { store.saveSession(nil) }
         session = nil
         addons = []
         library = []
@@ -211,6 +240,86 @@ public final class AppModel {
         isBusy = false
         if case .success = result { await refresh() }
         return result
+    }
+
+    // MARK: Einrichtung
+
+    /// Schließt die Einrichtung ab. Danach startet die App direkt in Home.
+    public func finishSetup() {
+        if persists { store.isSetupCompleted = true }
+        phase = .ready
+    }
+
+    /// Öffnet die Einrichtung noch einmal, etwa aus den Einstellungen.
+    public func openSetup() {
+        guard session != nil || isGuest else { return }
+        phase = .setup
+    }
+
+    // MARK: Real-Debrid
+
+    public var isRealDebridConnected: Bool { realDebrid != nil }
+
+    /// Für den Gerätecode in der Einrichtung.
+    var realDebridAuth: RealDebridAuth { RealDebridAuth(http: http) }
+
+    /// Der Verbindungstest am Ende der Einrichtung, mit denselben Anschlüssen wie die App.
+    var connectionCheck: ConnectionCheck {
+        ConnectionCheck(api: api, client: AddonClient(http: http), content: content)
+    }
+
+    /// Prüft die Zugangsdaten mit einer Anfrage an `/user` und behält sie nur, wenn das klappt.
+    @discardableResult
+    public func connectRealDebrid(_ credentials: RealDebridCredentials) async throws -> RealDebridUser {
+        let account = makeRealDebridAccount(credentials)
+        let user = try await account.user()
+        if persists { store.saveRealDebrid(await account.currentCredentials) }
+        realDebrid = account
+        realDebridUser = user
+        return user
+    }
+
+    public func disconnectRealDebrid() {
+        if persists { store.saveRealDebrid(nil) }
+        realDebrid = nil
+        realDebridUser = nil
+    }
+
+    /// Fragt den Premium-Stand neu ab, etwa für die Einstellungen.
+    public func refreshRealDebridUser() async {
+        guard let realDebrid else { return }
+        do {
+            realDebridUser = try await realDebrid.user()
+        } catch RealDebridError.badToken {
+            // Zurückgezogen oder abgelaufen: nicht stillschweigend weiterverwenden.
+            disconnectRealDebrid()
+            errorMessage = RealDebridError.badToken.errorDescription
+        } catch {}
+    }
+
+    private func attachRealDebrid(_ credentials: RealDebridCredentials) {
+        realDebrid = makeRealDebridAccount(credentials)
+    }
+
+    private func makeRealDebridAccount(_ credentials: RealDebridCredentials) -> RealDebridAccount {
+        let store = store, persists = persists
+        // Erneuerte Tokens gleich sichern, sonst wäre nach dem nächsten Start das alte Refresh-Token verbraucht.
+        return RealDebridAccount(credentials: credentials, http: http) { renewed in
+            if persists { store.saveRealDebrid(renewed) }
+        }
+    }
+
+    /// Löst beim Abspielen Webtor-Links und Torrents auf. Torrents gehen an Real-Debrid, wenn verbunden.
+    var linkResolver: StreamLinkResolver {
+        guard let realDebrid else { return StreamLinkResolver() }
+        let resolver = RealDebridTorrentResolver(account: realDebrid)
+        return StreamLinkResolver(torrents: { try await resolver.resolve($0) })
+    }
+
+    /// Quellen aller Addons für einen Titel. Mit Real-Debrid werden Torrents darunter abspielbar.
+    func streams(type: String, id: String) async -> [SourcedStream] {
+        let all = await content.streams(type: type, id: id, addons: addons)
+        return TorrentStreams.prepare(all, videoID: id, debrid: isRealDebridConnected)
     }
 
     public func saveSettings() {
