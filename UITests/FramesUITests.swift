@@ -528,18 +528,24 @@ final class FramesUITests: XCTestCase {
             usleep(500_000)
         }
         print("FRAMES-UI Farbschema Fokus nach dem Abstieg: „\(focusedLabel(in: app))“")
-        for _ in 0..<10 where !tile.hasFocus {
-            let labels = colorThemes.map { $0.uppercased() }
-            guard let current = labels.firstIndex(of: focusedLabel(in: app)),
-                  let target = labels.firstIndex(of: theme.uppercased()) else { return false }
-            // Die Kacheln brechen um: erst die Zeile wechseln, dann seitwärts.
-            let frameNow = app.buttons["farbe-\(colorThemes[current])"].frame
-            if tile.frame.minY > frameNow.maxY - 1 {
-                remote.press(.down)
-            } else if tile.frame.maxY < frameNow.minY + 1 {
+        let labels = colorThemes.map { $0.uppercased() }
+        for _ in 0..<20 where !tile.hasFocus {
+            let focused = focusedLabel(in: app)
+            guard let current = labels.firstIndex(of: focused) else {
+                // Der Fokus ist aus dem Raster gerutscht, meist in die Zeile darunter.
                 remote.press(.up)
+                usleep(500_000)
+                continue
+            }
+            // Die Kacheln brechen um. Erst seitwärts unter oder über die Zielkachel, dann die Zeile wechseln,
+            // damit der Fokus nicht aus dem Raster in die nächste Einstellung springt.
+            let here = app.buttons["farbe-\(colorThemes[current])"].frame
+            let there = tile.frame
+            let sameRow = there.minY < here.maxY - 1 && there.maxY > here.minY + 1
+            if sameRow || there.midX < here.minX || there.midX > here.maxX {
+                remote.press(there.midX > here.midX ? .right : .left)
             } else {
-                remote.press(current < target ? .right : .left)
+                remote.press(there.minY > here.minY ? .down : .up)
             }
             usleep(500_000)
         }
