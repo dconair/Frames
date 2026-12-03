@@ -84,7 +84,7 @@ extension View {
                     .padding(-inset)
                     .opacity(focused ? 1 : 0)
             }
-            .shadow(color: Signal.Palette.lime.opacity(focused ? 0.45 : 0), radius: focused ? 24 : 0)
+            .shadow(color: Signal.Palette.lime.opacity(focused ? 0.45 * Signal.Palette.glow : 0), radius: focused ? 24 : 0)
     }
 }
 
@@ -222,7 +222,7 @@ struct SignalControlFace: View {
     }
 
     private var borderColor: Color {
-        look == .kapsel ? Color.white.opacity(0.14) : Signal.Palette.border
+        look == .kapsel ? Signal.Palette.text.opacity(0.14) : Signal.Palette.border
     }
 
     var body: some View {
@@ -232,7 +232,7 @@ struct SignalControlFace: View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         configuration.label
             .font(.signalMono(size == .regular ? 18 : 16, isFilled || progress != nil ? .bold : .medium))
-            .foregroundStyle(lit ? Signal.Palette.background : Signal.Palette.text)
+            .foregroundStyle(lit ? Signal.Palette.onAccent : Signal.Palette.text)
             .modifier(CompactLabel(isCompact: size == .compact))
             .padding(.horizontal, size == .regular ? Signal.Control.paddingH : Signal.Control.compactPaddingH)
             .frame(minWidth: minWidth, minHeight: size == .regular ? Signal.Control.height : Signal.Control.compactHeight)
@@ -247,7 +247,7 @@ struct SignalControlFace: View {
                     )
                 }
             }
-            .shadow(color: Signal.Palette.lime.opacity(look == .kapsel && lit ? 0.35 : 0), radius: 14, y: 4)
+            .shadow(color: Signal.Palette.lime.opacity(look == .kapsel && lit ? 0.35 * Signal.Palette.glow : 0), radius: 14, y: 4)
             .contentShape(shape)
             .signalFocusRing(active, radius: radius, inset: 4)
             .scaleEffect(scale(active: active))
@@ -282,7 +282,7 @@ struct SignalControlFace: View {
         } else if lit {
             shape.fill(Signal.Palette.limeFill)
         } else if look == .kapsel {
-            shape.fill(active ? Color.white.opacity(0.16) : Color.white.opacity(0.07))
+            shape.fill(Signal.Palette.text.opacity(active ? 0.16 : 0.07))
         } else {
             shape.fill(active ? Signal.Palette.panelActive : Color.clear)
         }

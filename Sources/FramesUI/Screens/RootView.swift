@@ -66,7 +66,7 @@ public struct RootView: View {
         .animation(Signal.Motion.sheet, value: model.phase)
         .modifier(DeepLinkPresenter())
         .environment(model)
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(SignalAppearance.shared.isLight ? .light : .dark)
         .tint(Signal.Palette.lime)
         .task { await model.start() }
         .task { await StartPreferences.shared.applyDockIcon() }
@@ -295,7 +295,7 @@ private struct SidebarItemStyle: ButtonStyle {
             let active = isFocused || isHovered
             configuration.label
                 .font(.signal(23, isSelected ? .semibold : .medium))
-                .foregroundStyle(isSelected || active ? Color.white : Signal.Palette.textMuted)
+                .foregroundStyle(isSelected || active ? Signal.Palette.text : Signal.Palette.textMuted)
                 .padding(.horizontal, Signal.pt(28))
                 .frame(maxWidth: .infinity, minHeight: Signal.Control.height, alignment: .leading)
                 .background {
@@ -310,7 +310,7 @@ private struct SidebarItemStyle: ButtonStyle {
                         Signal.Palette.panelActive
                     }
                 }
-                .shadow(color: Signal.Palette.lime.opacity(active ? 0.3 : 0), radius: active ? 18 : 0)
+                .shadow(color: Signal.Palette.lime.opacity(active ? 0.3 * Signal.Palette.glow : 0), radius: active ? 18 : 0)
                 .contentShape(Rectangle())
                 .offset(x: configuration.isPressed ? 2 : 0)
                 .animation(Signal.Motion.press, value: configuration.isPressed)
