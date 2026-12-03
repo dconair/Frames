@@ -87,7 +87,7 @@ struct StreamsView: View {
             }
             .padding(.horizontal, PageInsets.horizontal)
             .padding(.top, PageInsets.top)
-            .padding(.bottom, Signal.pt(80))
+            .padding(.bottom, PageInsets.bottom)
         }
         .scrollIndicators(.hidden)
         .signalPage()
@@ -114,8 +114,8 @@ struct StreamsView: View {
     }
 
     private func resetFilter() {
-        withAnimation(Signal.Motion.press) { model.settings.streamFilter = StreamFilter() }
-        model.saveSettings()
+        // Gespeichert wird zentral, sobald sich die Einstellungen ändern (RootView).
+        withAnimation(Signal.Motion.select) { model.settings.streamFilter = StreamFilter() }
     }
 }
 
@@ -170,14 +170,15 @@ private struct StreamControls: View {
                 .padding(Signal.pt(20))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .signalPanel()
-                .transition(.opacity)
+                // Klappt von der Taste aus auf.
+                .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
             }
         }
     }
 
     private func toggle(_ filter: StreamFilter) -> some View {
         Button {
-            withAnimation(Signal.Motion.press) { isOpen.toggle() }
+            withAnimation(Signal.Motion.sheet) { isOpen.toggle() }
         } label: {
             Text(isOpen ? "SORTIEREN & FILTERN  ▴" : "SORTIEREN & FILTERN  ▾")
         }
@@ -250,8 +251,7 @@ private struct StreamControls: View {
     private func chipButtons(_ choices: [Choice]) -> some View {
         ForEach(Array(choices.enumerated()), id: \.offset) { _, choice in
             Button(choice.label) {
-                withAnimation(Signal.Motion.press) { choice.action() }
-                model.saveSettings()
+                withAnimation(Signal.Motion.select) { choice.action() }
             }
             .buttonStyle(SignalChipStyle(isSelected: choice.isOn))
             .accessibilityAddTraits(choice.isOn ? .isSelected : [])
@@ -292,28 +292,28 @@ private struct StreamRow: View {
     }
 
     private var title: some View {
-            VStack(alignment: .leading, spacing: Signal.pt(6)) {
-                HStack(spacing: Signal.pt(12)) {
-                    Text(item.addonName)
-                        .font(.signal(26, .semibold))
-                        .foregroundStyle(Signal.Palette.text)
-                        .lineLimit(1)
-                    if isRecommended {
-                        Text("EMPFOHLEN")
-                            .font(.signalMono(14, .bold))
-                            .foregroundStyle(Signal.Palette.background)
-                            .padding(.horizontal, Signal.pt(8))
-                            .padding(.vertical, Signal.pt(3))
-                            .background(Signal.Palette.limeFill, in: RoundedRectangle(cornerRadius: 3))
-                            .fixedSize()
-                    }
-                }
-                Text(detail)
-                    .font(.signalMono(15))
-                    .foregroundStyle(Signal.Palette.textMuted)
+        VStack(alignment: .leading, spacing: Signal.pt(6)) {
+            HStack(spacing: Signal.pt(12)) {
+                Text(item.addonName)
+                    .font(.signal(26, .semibold))
+                    .foregroundStyle(Signal.Palette.text)
                     .lineLimit(1)
-                    .truncationMode(.middle)
+                if isRecommended {
+                    Text("EMPFOHLEN")
+                        .font(.signalMono(14, .bold))
+                        .foregroundStyle(Signal.Palette.background)
+                        .padding(.horizontal, Signal.pt(8))
+                        .padding(.vertical, Signal.pt(3))
+                        .background(Signal.Palette.limeFill, in: RoundedRectangle(cornerRadius: 3))
+                        .fixedSize()
+                }
             }
+            Text(detail)
+                .font(.signalMono(15))
+                .foregroundStyle(Signal.Palette.textMuted)
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
     }
 
     private func badges(_ info: StreamInfo) -> some View {
@@ -323,27 +323,27 @@ private struct StreamRow: View {
 
     @ViewBuilder
     private func badgeList(_ info: StreamInfo) -> some View {
-                if let resolution = info.resolution {
-                    SignalBadge(resolution.label, kind: .resolution)
-                }
-                if let range = info.dynamicRange {
-                    SignalBadge(range.label, kind: .picture)
-                }
-                if let audio = info.audioLabel {
-                    SignalBadge(audio, kind: .audio)
-                }
-                if let size = info.sizeLabel {
-                    SignalBadge(size)
-                }
-                if let bitrate = info.bitrateLabel(runtimeMinutes: runtimeMinutes) {
-                    SignalBadge(bitrate)
-                }
-                if let service = info.service {
-                    SignalBadge(service.label)
-                }
-                if info.isCached == false {
-                    SignalBadge("LÄDT ERST")
-                }
+        if let resolution = info.resolution {
+            SignalBadge(resolution.label, kind: .resolution)
+        }
+        if let range = info.dynamicRange {
+            SignalBadge(range.label, kind: .picture)
+        }
+        if let audio = info.audioLabel {
+            SignalBadge(audio, kind: .audio)
+        }
+        if let size = info.sizeLabel {
+            SignalBadge(size)
+        }
+        if let bitrate = info.bitrateLabel(runtimeMinutes: runtimeMinutes) {
+            SignalBadge(bitrate)
+        }
+        if let service = info.service {
+            SignalBadge(service.label)
+        }
+        if info.isCached == false {
+            SignalBadge("LÄDT ERST")
+        }
     }
 }
 

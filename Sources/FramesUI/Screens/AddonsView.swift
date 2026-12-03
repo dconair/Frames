@@ -59,7 +59,7 @@ struct AddonsView: View {
             }
             .padding(.horizontal, PageInsets.horizontal)
             .padding(.top, PageInsets.top)
-            .padding(.bottom, Signal.pt(80))
+            .padding(.bottom, PageInsets.bottom)
         }
         .scrollIndicators(.hidden)
         .signalPage()
@@ -118,7 +118,7 @@ struct AddonsView: View {
             #endif
             #if !os(tvOS)
             .padding(.horizontal, Signal.pt(26))
-            .frame(minWidth: 220, minHeight: max(48, Signal.pt(72)))
+            .frame(minWidth: 220, minHeight: Signal.Control.fieldHeight)
             .signalPanel()
             #endif
     }

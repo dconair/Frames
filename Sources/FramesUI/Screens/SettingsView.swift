@@ -45,9 +45,7 @@ struct SettingsView: View {
                     SignalSegments([(true, "AN"), (false, "AUS")], selection: $model.settings.preferDolbyVision)
                 }
 
-                SignalEyebrow("Einstellungen // Erscheinungsbild")
-                    .padding(.top, Signal.pt(40))
-                    .padding(.bottom, Signal.pt(8))
+                SignalSectionHeader("Einstellungen // Erscheinungsbild")
 
                 SettingRow("Farbthema", detail: "Farben der ganzen App") {
                     SignalSegments(SignalColorTheme.allCases.map { ($0, $0.label) }, selection: $appearance.theme)
@@ -55,14 +53,15 @@ struct SettingsView: View {
                 SettingRow("Schrift", detail: "Standard oder kantig wie auf einer Konsole") {
                     SignalSegments(SignalTypeface.allCases.map { ($0, $0.label) }, selection: $appearance.typeface)
                 }
+                SettingRow("Tastenform", detail: "Kantig mit Rahmen oder rund als Kapsel") {
+                    SignalSegments(SignalButtonLook.allCases.map { ($0, $0.label) }, selection: $appearance.buttonLook)
+                }
 
                 SpotifySettings()
 
                 StartSettingsSection()
 
-                SignalEyebrow("Einstellungen // Konto")
-                    .padding(.top, Signal.pt(40))
-                    .padding(.bottom, Signal.pt(8))
+                SignalSectionHeader("Einstellungen // Konto")
 
                 SettingRow("Stremio", detail: model.session?.email ?? "Nicht angemeldet") {
                     Button("ABMELDEN") { model.logout() }
@@ -78,7 +77,7 @@ struct SettingsView: View {
             }
             .padding(.horizontal, PageInsets.horizontal)
             .padding(.top, PageInsets.top)
-            .padding(.bottom, Signal.pt(80))
+            .padding(.bottom, PageInsets.bottom)
         }
         .scrollIndicators(.hidden)
         .signalPage()
@@ -99,9 +98,7 @@ private struct SpotifySettings: View {
 
     var body: some View {
         @Bindable var spotify = SpotifyAccount.shared
-        SignalEyebrow("Einstellungen // X-Ray und Spotify")
-            .padding(.top, Signal.pt(40))
-            .padding(.bottom, Signal.pt(8))
+        SignalSectionHeader("Einstellungen // X-Ray und Spotify")
 
         #if os(tvOS)
         SettingRow("Spotify", detail: "Im X-Ray zeigt jeder Song einen QR-Code. Scannen öffnet ihn in Spotify auf dem Handy.") {
@@ -133,7 +130,7 @@ private struct SpotifySettings: View {
                     .textFieldStyle(.plain)
                     #endif
                     .padding(.horizontal, Signal.pt(26))
-                    .frame(minWidth: 240, maxWidth: 420, minHeight: max(48, Signal.pt(72)))
+                    .frame(minWidth: 240, maxWidth: 420, minHeight: Signal.Control.fieldHeight)
                     .signalPanel()
             }
             SettingRow("Mit Spotify verbinden", detail: "Redirect-URI in der Spotify-App: \(SpotifyClient.redirectURI)") {

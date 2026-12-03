@@ -107,7 +107,7 @@ private struct PlayerStage: View {
             surface
 
             if controlsVisible {
-                controls.transition(.opacity)
+                controls.transition(.opacity.combined(with: .scale(scale: 1.02)))
             }
 
             episodeOverlay
@@ -150,7 +150,8 @@ private struct PlayerStage: View {
             scheduleHide()
         }
         // Besetzung und Musik schon beim Start laden, damit das X-Ray beim Pausieren sofort da ist.
-        .task { await xray.load(route.item.xrayRequest) }
+        // Für jede Folge neu: startet die nächste im selben Player, gehören Gäste und Musik zu ihr.
+        .task(id: route.item.videoId) { await xray.load(route.item.xrayRequest) }
         // Zeitmarken und Folgenliste für jede Folge neu, auch wenn die nächste im selben Player startet.
         .task(id: route.item.videoId) { await flow.load(route, model: model) }
         .onChange(of: session.time) { _, time in
@@ -190,7 +191,8 @@ private struct PlayerStage: View {
             }
         }
         // Zwischenstand sichern, falls die App während der Wiedergabe beendet wird.
-        .task {
+        // An die Folge gebunden, sonst landete der Stand nach „Nächste Folge“ noch bei der vorigen.
+        .task(id: route.item.videoId) {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(60))
                 guard !Task.isCancelled, session.isPlaying else { continue }
@@ -276,7 +278,7 @@ private struct PlayerStage: View {
         }
         .frame(maxWidth: .infinity)
         .allowsHitTesting(false)
-        .animation(Signal.Motion.focus, value: controlsVisible)
+        .animation(Signal.Motion.sheet, value: controlsVisible)
     }
 
     // MARK: Bedienung
@@ -333,14 +335,15 @@ private struct PlayerStage: View {
                     .font(.signalMono(26, .bold))
                     .foregroundStyle(Signal.Palette.lime)
                     .shadow(color: .black.opacity(0.8), radius: 8)
-                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+                    .contentTransition(.numericText())
+                    .transition(.scale(scale: 0.7).combined(with: .opacity))
                     .padding(.bottom, Signal.pt(16))
             }
 
             ScrubBar(session: session, previewEnabled: model.settings.scrubPreview) { scheduleHide() }
                 .padding(.bottom, Signal.pt(22))
 
-            HStack(spacing: Signal.pt(14)) {
+            HStack(spacing: Signal.Control.spacing) {
                 #if os(tvOS)
                 Text("◀ \(model.settings.skipBackward.label)   ·   \(model.settings.skipForward.label) ▶")
                     .font(.signalMono(15))
@@ -506,7 +509,8 @@ private struct PlayerStage: View {
                     .font(.signalMono(22, .bold))
                     .foregroundStyle(Signal.Palette.lime)
                     .shadow(color: .black.opacity(0.8), radius: 8)
-                    .transition(.opacity)
+                    .contentTransition(.numericText())
+                    .transition(.scale(scale: 0.7, anchor: .trailing).combined(with: .opacity))
             }
             if flow.card != nil {
                 NextEpisodeCard(flow: flow, onPlay: {
@@ -605,7 +609,9 @@ private struct ScrubBar: View {
                     Circle()
                         .fill(Signal.Palette.lime)
                         .frame(width: handleSize, height: handleSize)
-                        .shadow(color: Signal.Palette.lime.opacity(0.6), radius: 12)
+                        .shadow(color: Signal.Palette.lime.opacity(0.6), radius: session.scrubTime != nil ? 18 : 12)
+                        // Beim Spulen wächst der Griff, damit man sieht, dass man ihn hält.
+                        .scaleEffect(session.scrubTime != nil ? 1.35 : 1)
                         .offset(x: width * fraction - handleSize / 2)
                 }
                 .overlay(alignment: .bottomLeading) {
@@ -615,7 +621,7 @@ private struct ScrubBar: View {
                                 x: min(max(0, width * fraction - previewWidth / 2), max(0, width - previewWidth)),
                                 y: -(barHeight + Signal.pt(24))
                             )
-                            .transition(.opacity)
+                            .transition(.scale(scale: 0.9, anchor: .bottom).combined(with: .opacity))
                     }
                 }
                 .animation(Signal.Motion.focus, value: session.scrubTime != nil)

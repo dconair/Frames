@@ -93,7 +93,7 @@ struct LoginView: View {
             #endif
             #if !os(tvOS)
             .padding(.horizontal, Signal.pt(26))
-            .frame(minHeight: max(48, Signal.pt(72)))
+            .frame(minHeight: Signal.Control.fieldHeight)
             .signalPanel()
             #endif
     }

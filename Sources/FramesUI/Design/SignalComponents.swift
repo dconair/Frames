@@ -108,6 +108,22 @@ public struct SignalEyebrow: View {
     }
 }
 
+/// Überschrift eines Abschnitts innerhalb einer Seite, etwa „Einstellungen // Konto“.
+/// Hält überall denselben Abstand zum Abschnitt davor und zur ersten Zeile.
+public struct SignalSectionHeader: View {
+    private let text: String
+
+    public init(_ text: String) {
+        self.text = text
+    }
+
+    public var body: some View {
+        SignalEyebrow(text)
+            .padding(.top, Signal.pt(40))
+            .padding(.bottom, Signal.pt(8))
+    }
+}
+
 public struct SignalPageHeader: View {
     private let eyebrow: String
     private let title: String
@@ -173,6 +189,120 @@ public struct SignalBadge: View {
 
 // MARK: Tasten
 
+/// Das gemeinsame Gesicht aller Tasten: normale Tasten, Segmente, Chips und Countdown-Tasten.
+/// Höhe, Rundung, Rahmen, Fokus und Bewegung kommen von hier, damit sie überall gleich sind.
+struct SignalControlFace: View {
+    enum Size {
+        /// Tasten und Segmente.
+        case regular
+        /// Chips für Sortierung und Filter.
+        case compact
+    }
+
+    let configuration: ButtonStyleConfiguration
+    var size: Size = .regular
+    /// In Signalfarbe gefüllt: die Haupttaste oder das gewählte Segment.
+    var isFilled: Bool = false
+    /// Füllt die Taste von links nach rechts, etwa beim Countdown. `nil` heißt ohne Countdown.
+    var progress: Double?
+    var minWidth: CGFloat?
+    /// Gewählte Segmente teilen sich eine Füllung, die beim Wechsel hinübergleitet.
+    var selection: Namespace.ID?
+
+    @Environment(\.isFocused) private var isFocused
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var isHovered = false
+
+    private var look: SignalButtonLook { SignalAppearance.shared.buttonLook }
+
+    private var radius: CGFloat {
+        // Größer als die halbe Höhe ergibt runde Enden, SwiftUI kappt den Radius dort.
+        if look == .kapsel { return 100 }
+        return size == .regular ? Signal.Control.radius : Signal.Control.compactRadius
+    }
+
+    private var borderColor: Color {
+        look == .kapsel ? Color.white.opacity(0.14) : Signal.Palette.border
+    }
+
+    var body: some View {
+        let active = isFocused || isHovered
+        // Eine Taste mit Rahmen leuchtet beim Drücken kurz in Signalfarbe auf.
+        let lit = isFilled || progress != nil || configuration.isPressed
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        configuration.label
+            .font(.signalMono(size == .regular ? 18 : 16, isFilled || progress != nil ? .bold : .medium))
+            .foregroundStyle(lit ? Signal.Palette.background : Signal.Palette.text)
+            .modifier(CompactLabel(isCompact: size == .compact))
+            .padding(.horizontal, size == .regular ? Signal.Control.paddingH : Signal.Control.compactPaddingH)
+            .frame(minWidth: minWidth, minHeight: size == .regular ? Signal.Control.height : Signal.Control.compactHeight)
+            .background { fill(shape, lit: lit, active: active) }
+            .overlay { shape.strokeBorder(lit ? Color.clear : borderColor, lineWidth: 1) }
+            // Die Kapsel trägt oben eine feine Lichtkante und leuchtet gefüllt nach unten aus.
+            .overlay {
+                if look == .kapsel, lit {
+                    shape.strokeBorder(
+                        LinearGradient(colors: [Color.white.opacity(0.45), .clear], startPoint: .top, endPoint: .center),
+                        lineWidth: 1
+                    )
+                }
+            }
+            .shadow(color: Signal.Palette.lime.opacity(look == .kapsel && lit ? 0.35 : 0), radius: 14, y: 4)
+            .contentShape(shape)
+            .signalFocusRing(active, radius: radius, inset: 4)
+            .scaleEffect(scale(active: active))
+            .opacity(isEnabled ? 1 : 0.4)
+            .animation(Signal.Motion.press, value: configuration.isPressed)
+            .animation(Signal.Motion.focus, value: active)
+            .animation(Signal.Motion.select, value: isFilled)
+            .trackHover($isHovered)
+    }
+
+    private func scale(active: Bool) -> CGFloat {
+        // Die Kapsel hebt sich beim Fokus zusätzlich etwas an.
+        let base: CGFloat = look == .kapsel && active ? 1.04 : 1
+        return configuration.isPressed ? base * Signal.Motion.pressScale : base
+    }
+
+    @ViewBuilder
+    private func fill(_ shape: RoundedRectangle, lit: Bool, active: Bool) -> some View {
+        if let progress {
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    shape.fill(Signal.Palette.lime.opacity(0.55))
+                    Rectangle()
+                        .fill(Signal.Palette.limeFill)
+                        .frame(width: proxy.size.width * min(1, max(0, progress)))
+                }
+                .clipShape(shape)
+            }
+        } else if isFilled, let selection {
+            shape.fill(Signal.Palette.limeFill)
+                .matchedGeometryEffect(id: "auswahl", in: selection)
+        } else if lit {
+            shape.fill(Signal.Palette.limeFill)
+        } else if look == .kapsel {
+            shape.fill(active ? Color.white.opacity(0.16) : Color.white.opacity(0.07))
+        } else {
+            shape.fill(active ? Signal.Palette.panelActive : Color.clear)
+        }
+    }
+
+    /// Chips stehen immer in einer Zeile und so breit wie ihr Text.
+    private struct CompactLabel: ViewModifier {
+        let isCompact: Bool
+
+        @ViewBuilder
+        func body(content: Content) -> some View {
+            if isCompact {
+                content.lineLimit(1).fixedSize()
+            } else {
+                content
+            }
+        }
+    }
+}
+
 /// Taste im Signal-Stil. `primary` ist die gefüllte Limetten-Taste, `secondary` die mit Rahmen.
 public struct SignalButtonStyle: ButtonStyle {
     public enum Kind {
@@ -186,44 +316,25 @@ public struct SignalButtonStyle: ButtonStyle {
     }
 
     public func makeBody(configuration: Configuration) -> some View {
-        Face(kind: kind, configuration: configuration)
+        SignalControlFace(configuration: configuration, isFilled: kind == .primary)
+    }
+}
+
+/// Primärtaste, die sich während eines Countdowns von links nach rechts füllt.
+public struct CountdownButtonStyle: ButtonStyle {
+    private let progress: Double
+
+    public init(progress: Double) {
+        self.progress = progress
     }
 
-    private struct Face: View {
-        let kind: Kind
-        let configuration: Configuration
-        @Environment(\.isFocused) private var isFocused
-        @Environment(\.isEnabled) private var isEnabled
-        @State private var isHovered = false
-
-        var body: some View {
-            let active = isFocused || isHovered
-            let filled = kind == .primary || configuration.isPressed
-            let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
-            configuration.label
-                .font(.signalMono(18, kind == .primary ? .bold : .medium))
-                .foregroundStyle(filled ? Signal.Palette.background : Signal.Palette.text)
-                .padding(.horizontal, Signal.pt(26))
-                .frame(minHeight: max(40, Signal.pt(60)))
-                .background {
-                    if filled {
-                        shape.fill(Signal.Palette.limeFill)
-                    } else {
-                        shape.fill(active ? Signal.Palette.panelActive : Color.clear)
-                    }
-                }
-                .overlay { shape.stroke(filled ? Color.clear : Signal.Palette.border, lineWidth: 1) }
-                .signalFocusRing(active, radius: 8, inset: 4)
-                .scaleEffect(configuration.isPressed ? 0.96 : 1)
-                .opacity(isEnabled ? 1 : 0.4)
-                .animation(Signal.Motion.press, value: configuration.isPressed)
-                .animation(Signal.Motion.focus, value: active)
-                .trackHover($isHovered)
-        }
+    public func makeBody(configuration: Configuration) -> some View {
+        SignalControlFace(configuration: configuration, progress: progress)
     }
 }
 
 /// Für Kacheln und Listenzeilen: Fokus zeigt Rahmen und Lichtschein, Kacheln wachsen zusätzlich.
+/// Beim Drücken geben sie kurz nach und federn zurück.
 public struct SignalCardButtonStyle: ButtonStyle {
     private let radius: CGFloat
     private let grows: Bool
@@ -248,10 +359,18 @@ public struct SignalCardButtonStyle: ButtonStyle {
             let active = isFocused || isHovered
             configuration.label
                 .signalFocusRing(active, radius: radius)
-                .scaleEffect(active && grows ? Signal.Motion.focusScale : 1)
-                .opacity(configuration.isPressed ? 0.8 : 1)
+                .scaleEffect(scale(active: active))
+                .brightness(configuration.isPressed ? -0.06 : 0)
+                .animation(Signal.Motion.press, value: configuration.isPressed)
                 .animation(Signal.Motion.focus, value: active)
                 .trackHover($isHovered)
+        }
+
+        private func scale(active: Bool) -> CGFloat {
+            let base = active && grows ? Signal.Motion.focusScale : 1
+            // Zeilen ohne Wachsen geben weniger nach, sonst wirkt es bei breiten Flächen zu stark.
+            let press = grows ? Signal.Motion.pressScale : 0.985
+            return configuration.isPressed ? base * press : base
         }
     }
 }
@@ -271,9 +390,11 @@ extension View {
 // MARK: Auswahl
 
 /// Segmentierte Auswahl wie bei den Skip-Intervallen: 5 S | 10 S | 20 S.
+/// Die Füllung des gewählten Segments gleitet beim Wechsel zum neuen hinüber.
 public struct SignalSegments<Value: Hashable>: View {
     private let options: [(Value, String)]
     @Binding private var selection: Value
+    @Namespace private var namespace
 
     public init(_ options: [(Value, String)], selection: Binding<Value>) {
         self.options = options
@@ -284,48 +405,24 @@ public struct SignalSegments<Value: Hashable>: View {
         HStack(spacing: Signal.pt(8)) {
             ForEach(Array(options.enumerated()), id: \.offset) { _, option in
                 Button {
-                    withAnimation(Signal.Motion.press) { selection = option.0 }
+                    withAnimation(Signal.Motion.select) { selection = option.0 }
                 } label: {
                     Text(option.1)
                 }
-                .buttonStyle(SegmentStyle(isSelected: option.0 == selection))
+                .buttonStyle(SegmentStyle(isSelected: option.0 == selection, namespace: namespace))
+                .accessibilityAddTraits(option.0 == selection ? .isSelected : [])
             }
         }
     }
 
     private struct SegmentStyle: ButtonStyle {
         let isSelected: Bool
+        let namespace: Namespace.ID
 
         func makeBody(configuration: Configuration) -> some View {
-            Segment(isSelected: isSelected, configuration: configuration)
-        }
-    }
-
-    private struct Segment: View {
-        let isSelected: Bool
-        let configuration: ButtonStyleConfiguration
-        @Environment(\.isFocused) private var isFocused
-        @State private var isHovered = false
-
-        var body: some View {
-            let active = isFocused || isHovered
-            let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
-            configuration.label
-                .font(.signalMono(19, isSelected ? .bold : .medium))
-                .foregroundStyle(isSelected ? Signal.Palette.background : Signal.Palette.text)
-                .padding(.horizontal, Signal.pt(18))
-                .frame(minWidth: Signal.pt(84), minHeight: max(36, Signal.pt(56)))
-                .background {
-                    if isSelected {
-                        shape.fill(Signal.Palette.limeFill)
-                    } else {
-                        shape.fill(active ? Signal.Palette.panelActive : Color.clear)
-                    }
-                }
-                .overlay { shape.stroke(isSelected ? Color.clear : Signal.Palette.border, lineWidth: 1) }
-                .signalFocusRing(active, radius: 6, inset: 4)
-                .animation(Signal.Motion.focus, value: active)
-                .trackHover($isHovered)
+            SignalControlFace(
+                configuration: configuration, isFilled: isSelected, minWidth: Signal.pt(84), selection: namespace
+            )
         }
     }
 }
@@ -339,38 +436,7 @@ public struct SignalChipStyle: ButtonStyle {
     }
 
     public func makeBody(configuration: Configuration) -> some View {
-        Chip(isSelected: isSelected, configuration: configuration)
-    }
-
-    private struct Chip: View {
-        let isSelected: Bool
-        let configuration: Configuration
-        @Environment(\.isFocused) private var isFocused
-        @State private var isHovered = false
-
-        var body: some View {
-            let active = isFocused || isHovered
-            let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
-            configuration.label
-                .font(.signalMono(16, isSelected ? .bold : .medium))
-                .foregroundStyle(isSelected ? Signal.Palette.background : Signal.Palette.text)
-                .lineLimit(1)
-                .fixedSize()
-                .padding(.horizontal, Signal.pt(16))
-                .frame(minHeight: max(34, Signal.pt(48)))
-                .background {
-                    if isSelected {
-                        shape.fill(Signal.Palette.limeFill)
-                    } else {
-                        shape.fill(active ? Signal.Palette.panelActive : Color.clear)
-                    }
-                }
-                .overlay { shape.stroke(isSelected ? Color.clear : Signal.Palette.border, lineWidth: 1) }
-                .signalFocusRing(active, radius: 6, inset: 4)
-                .opacity(configuration.isPressed ? 0.8 : 1)
-                .animation(Signal.Motion.focus, value: active)
-                .trackHover($isHovered)
-        }
+        SignalControlFace(configuration: configuration, size: .compact, isFilled: isSelected)
     }
 }
 
