@@ -517,10 +517,17 @@ final class FramesUITests: XCTestCase {
     private func reachTheme(_ tile: XCUIElement, named theme: String, in app: XCUIApplication) -> Bool {
         #if os(tvOS)
         let remote = XCUIRemote.shared
-        for _ in 0..<14 where !colorThemes.map({ $0.uppercased() }).contains(focusedLabel(in: app)) {
-            remote.press(.down)
-            usleep(400_000)
+        // Aus der Seitenleiste erst hinüber in die Seite.
+        for _ in 0..<3 where sections.contains(focusedLabel(in: app)) {
+            remote.press(.right)
+            usleep(600_000)
         }
+        print("FRAMES-UI Farbschema Fokus vor dem Abstieg: „\(focusedLabel(in: app))“")
+        for _ in 0..<16 where !colorThemes.map({ $0.uppercased() }).contains(focusedLabel(in: app)) {
+            remote.press(.down)
+            usleep(500_000)
+        }
+        print("FRAMES-UI Farbschema Fokus nach dem Abstieg: „\(focusedLabel(in: app))“")
         for _ in 0..<10 where !tile.hasFocus {
             let labels = colorThemes.map { $0.uppercased() }
             guard let current = labels.firstIndex(of: focusedLabel(in: app)),
@@ -539,7 +546,11 @@ final class FramesUITests: XCTestCase {
         return tile.hasFocus
         #else
         guard tile.waitForExistence(timeout: 5) else { return false }
-        for _ in 0..<6 where !tile.isHittable { app.swipeUp() }
+        // Die Kachel kann unter- oder oberhalb des sichtbaren Bereichs liegen.
+        for _ in 0..<6 where !tile.isHittable {
+            if tile.frame.midY < app.frame.midY { app.swipeDown() } else { app.swipeUp() }
+            usleep(500_000)
+        }
         return tile.isHittable
         #endif
     }
