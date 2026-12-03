@@ -542,7 +542,8 @@ final class FramesUITests: XCTestCase {
             // damit der Fokus nicht aus dem Raster in die nächste Einstellung springt.
             let here = app.buttons["farbe-\(colorThemes[current])"].frame
             let there = tile.frame
-            let sameRow = there.minY < here.maxY - 1 && there.maxY > here.minY + 1
+            // Die fokussierte Kachel ist vergrößert, deshalb zählt die Mitte und nicht die Kanten.
+            let sameRow = abs(there.midY - here.midY) < here.height / 2
             print("FRAMES-UI Farbschema Schritt: auf \(focused) \(here), Ziel \(wanted) \(there)")
             if sameRow || there.midX < here.minX || there.midX > here.maxX {
                 remote.press(there.midX > here.midX ? .right : .left)
