@@ -75,6 +75,8 @@ struct SetupView: View {
 
                 footer
             }
+            // Erst volle Breite, dann begrenzt: so bleibt jeder Schritt gleich breit, auch mit wenig Inhalt.
+            .frame(maxWidth: .infinity, alignment: .leading)
             .frame(maxWidth: max(340, Signal.pt(1100)), alignment: .leading)
             .padding(.horizontal, PageInsets.horizontal)
             .padding(.vertical, Signal.pt(72))
@@ -273,7 +275,8 @@ private struct RealDebridStep: View {
                 choices
             }
 
-            if let message {
+            // Erfolg zeigt schon die Tafel oben, darunter stehen nur Fehler.
+            if let message, message.isError || !model.isRealDebridConnected {
                 StatusLine(text: message.text, color: message.isError ? Signal.Palette.danger : Signal.Palette.lime, identifier: "realdebrid-meldung")
             }
         }
