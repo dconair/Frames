@@ -53,6 +53,9 @@ struct SettingsView: View {
                 SettingRow("Schrift", detail: "Standard oder kantig wie auf einer Konsole") {
                     SignalSegments(SignalTypeface.allCases.map { ($0, $0.label) }, selection: $appearance.typeface)
                 }
+                SettingRow("Tastenform", detail: "Kantig mit Rahmen oder rund als Kapsel") {
+                    SignalSegments(SignalButtonLook.allCases.map { ($0, $0.label) }, selection: $appearance.buttonLook)
+                }
 
                 SpotifySettings()
 
