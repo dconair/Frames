@@ -13,18 +13,13 @@ struct SkipSegmentButton: View {
     let action: () -> Void
 
     var body: some View {
-        Group {
-            if let progress {
-                Button(action: action) { label }
-                    .buttonStyle(CountdownButtonStyle(progress: progress))
-            } else {
-                Button(action: action) { label }
-                    .buttonStyle(SignalButtonStyle(.primary))
-            }
-        }
-        .shadow(color: .black.opacity(0.6), radius: 18, y: 8)
-        .shadow(color: Signal.Palette.lime.opacity(0.35), radius: 16)
-        .accessibilityIdentifier("segment-skip")
+        // Immer dieselbe Taste: Würde sie beim Abbruch des Countdowns gegen eine andere getauscht,
+        // verlöre sie auf dem Fernseher den Fokus. Ohne Countdown ist sie einfach ganz gefüllt.
+        Button(action: action) { label }
+            .buttonStyle(CountdownButtonStyle(progress: progress ?? 1))
+            .shadow(color: .black.opacity(0.6), radius: 18, y: 8)
+            .shadow(color: Signal.Palette.lime.opacity(0.35), radius: 16)
+            .accessibilityIdentifier("segment-skip")
     }
 
     private var label: some View {
@@ -88,7 +83,7 @@ struct NextEpisodeCard: View {
     private func actions(_ state: EpisodeFlow.CardState) -> some View {
         switch state {
         case .counting(let remaining):
-            HStack(spacing: Signal.pt(12)) {
+            HStack(spacing: Signal.Control.spacing) {
                 Button(action: onPlay) {
                     Text("▶  NÄCHSTE FOLGE  \(remaining)")
                         .monospacedDigit()
@@ -99,7 +94,7 @@ struct NextEpisodeCard: View {
                     .buttonStyle(SignalButtonStyle())
             }
         case .waiting:
-            HStack(spacing: Signal.pt(12)) {
+            HStack(spacing: Signal.Control.spacing) {
                 Button("▶  NÄCHSTE FOLGE", action: onPlay)
                     .buttonStyle(SignalButtonStyle(.primary))
                     .accessibilityIdentifier("next-episode-play")
@@ -113,7 +108,7 @@ struct NextEpisodeCard: View {
                     .font(.signalMono(16))
                     .foregroundStyle(Signal.Palette.textMuted)
             }
-            .frame(minHeight: max(40, Signal.pt(60)))
+            .frame(minHeight: Signal.Control.height)
         case .noSource:
             VStack(alignment: .leading, spacing: Signal.pt(10)) {
                 Text("KEINE DIREKTE QUELLE FÜR DIESE FOLGE")
@@ -126,57 +121,11 @@ struct NextEpisodeCard: View {
     }
 
     private func thumbnail(_ video: Video) -> some View {
-        AsyncImage(url: video.thumbnail) { phase in
-            if let image = phase.image {
-                image.resizable().aspectRatio(contentMode: .fill)
-            } else {
-                Rectangle().fill(Signal.Palette.background)
-            }
+        FadingImage(url: video.thumbnail) {
+            Rectangle().fill(Signal.Palette.background)
         }
         .frame(width: Signal.pt(190), height: Signal.pt(107))
         .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-    }
-}
-
-/// Primärtaste, die sich während des Countdowns von links nach rechts füllt.
-struct CountdownButtonStyle: ButtonStyle {
-    let progress: Double
-
-    func makeBody(configuration: Configuration) -> some View {
-        Face(progress: progress, configuration: configuration)
-    }
-
-    private struct Face: View {
-        let progress: Double
-        let configuration: Configuration
-        @Environment(\.isFocused) private var isFocused
-        @State private var isHovered = false
-
-        var body: some View {
-            let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
-            configuration.label
-                .font(.signalMono(18, .bold))
-                .foregroundStyle(Signal.Palette.background)
-                .padding(.horizontal, Signal.pt(26))
-                .frame(minHeight: max(40, Signal.pt(60)))
-                .background {
-                    GeometryReader { proxy in
-                        ZStack(alignment: .leading) {
-                            shape.fill(Signal.Palette.lime.opacity(0.55))
-                            Rectangle()
-                                .fill(Signal.Palette.limeFill)
-                                .frame(width: proxy.size.width * min(1, max(0, progress)))
-                        }
-                        .clipShape(shape)
-                    }
-                }
-                .signalFocusRing(isFocused || isHovered, radius: 8, inset: 4)
-                .scaleEffect(configuration.isPressed ? 0.96 : 1)
-                .animation(Signal.Motion.press, value: configuration.isPressed)
-                #if os(macOS)
-                .onHover { isHovered = $0 }
-                #endif
-        }
     }
 }
 
@@ -231,7 +180,8 @@ struct EpisodesPanel: View {
                     seasons.map { ($0, $0 == 0 ? "SPECIALS" : String(format: "S%02d", $0)) },
                     selection: Binding(get: { current }, set: { season = $0 })
                 )
-                .padding(Signal.pt(8))
+                // Nur oben und unten Luft für den Fokusrahmen, links bleibt die Reihe bündig mit dem Titel.
+                .padding(.vertical, Signal.pt(8))
             }
             .scrollIndicators(.hidden)
             .scrollClipDisabled()
@@ -265,12 +215,8 @@ private struct PlayerEpisodeRow: View {
 
     var body: some View {
         HStack(spacing: Signal.pt(18)) {
-            AsyncImage(url: episode.thumbnail) { phase in
-                if let image = phase.image {
-                    image.resizable().aspectRatio(contentMode: .fill)
-                } else {
-                    Rectangle().fill(Signal.Palette.background)
-                }
+            FadingImage(url: episode.thumbnail) {
+                Rectangle().fill(Signal.Palette.background)
             }
             .frame(width: Signal.pt(200), height: Signal.pt(112))
             .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))

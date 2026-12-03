@@ -18,6 +18,8 @@ final class XRayModel {
     /// MusicBrainz war nicht erreichbar oder hat abgewiesen. Dann gibt es „erneut versuchen“.
     private(set) var musicFailed = false
     fileprivate var request: XRayRequest?
+    /// Zählt die Aufträge. Antworten auf einen älteren Auftrag werden verworfen.
+    @ObservationIgnored fileprivate var generation = 0
 
     private let castService: CastService
     fileprivate let soundtrackService: SoundtrackService
@@ -30,9 +32,16 @@ final class XRayModel {
     var trackCount: Int { soundtracks.reduce(0) { $0 + $1.tracks.count } }
     var isEmpty: Bool { castPhase == .loaded && musicPhase == .loaded && cast.isEmpty && soundtracks.isEmpty }
 
+    /// Lädt Besetzung und Musik für einen Eintrag. Startet im selben Player die nächste Folge,
+    /// kommt ein neuer Auftrag und ersetzt den alten, damit das X-Ray nicht die Gäste der vorigen Folge zeigt.
     func load(_ request: XRayRequest) async {
-        guard castPhase == .idle else { return }
+        guard request != self.request else { return }
+        generation += 1
+        let current = generation
         self.request = request
+        cast = []
+        soundtracks = []
+        musicFailed = false
         castPhase = .loading
         musicPhase = .loading
         let castService = castService
@@ -40,11 +49,13 @@ final class XRayModel {
         await withTaskGroup(of: Void.self) { group in
             group.addTask { @MainActor [weak self] in
                 let people = await castService.cast(for: request)
-                self?.cast = people
-                self?.castPhase = .loaded
+                // Ein Auftrag für eine neuere Folge hat diesen abgelöst.
+                guard let self, self.generation == current else { return }
+                self.cast = people
+                self.castPhase = .loaded
             }
             group.addTask { @MainActor [weak self] in
-                await self?.loadMusic(request, using: soundtrackService)
+                await self?.loadMusic(request, using: soundtrackService, generation: current)
             }
         }
     }
@@ -53,16 +64,22 @@ final class XRayModel {
 extension XRayModel {
     func reloadMusic() async {
         guard let request, musicPhase != .loading else { return }
-        await loadMusic(request, using: soundtrackService)
+        await loadMusic(request, using: soundtrackService, generation: generation)
     }
 
-    private func loadMusic(_ request: XRayRequest, using service: SoundtrackService) async {
+    private func loadMusic(_ request: XRayRequest, using service: SoundtrackService, generation current: Int) async {
         musicPhase = .loading
         musicFailed = false
+        let result: Result<[XRaySoundtrack], Error>
         do {
-            soundtracks = try await service.soundtracks(for: request)
+            result = .success(try await service.soundtracks(for: request))
         } catch {
-            musicFailed = true
+            result = .failure(error)
+        }
+        guard generation == current else { return }
+        switch result {
+        case .success(let found): soundtracks = found
+        case .failure: musicFailed = true
         }
         musicPhase = .loaded
     }
