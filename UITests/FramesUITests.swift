@@ -529,7 +529,8 @@ final class FramesUITests: XCTestCase {
         }
         print("FRAMES-UI Farbschema Fokus nach dem Abstieg: „\(focusedLabel(in: app))“")
         let labels = colorThemes.map { $0.uppercased() }
-        for _ in 0..<20 where !tile.hasFocus {
+        let wanted = theme.uppercased()
+        for _ in 0..<20 where focusedLabel(in: app) != wanted {
             let focused = focusedLabel(in: app)
             guard let current = labels.firstIndex(of: focused) else {
                 // Der Fokus ist aus dem Raster gerutscht, meist in die Zeile darunter.
@@ -542,6 +543,7 @@ final class FramesUITests: XCTestCase {
             let here = app.buttons["farbe-\(colorThemes[current])"].frame
             let there = tile.frame
             let sameRow = there.minY < here.maxY - 1 && there.maxY > here.minY + 1
+            print("FRAMES-UI Farbschema Schritt: auf \(focused) \(here), Ziel \(wanted) \(there)")
             if sameRow || there.midX < here.minX || there.midX > here.maxX {
                 remote.press(there.midX > here.midX ? .right : .left)
             } else {
@@ -549,7 +551,8 @@ final class FramesUITests: XCTestCase {
             }
             usleep(500_000)
         }
-        return tile.hasFocus
+        print("FRAMES-UI Farbschema Fokus am Ende: „\(focusedLabel(in: app))“")
+        return focusedLabel(in: app) == wanted
         #else
         guard tile.waitForExistence(timeout: 5) else { return false }
         // Die Kachel kann unter- oder oberhalb des sichtbaren Bereichs liegen.
