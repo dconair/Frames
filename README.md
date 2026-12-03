@@ -2,7 +2,9 @@
 
 Ein nativer Stremio-Client für iPhone, iPad, Apple TV und Mac. Frames ist eine andere Oberfläche für dein bestehendes Stremio-Konto: anmelden, die dort installierten Addons werden geladen, fertig.
 
-Frames spielt nur direkte Links ab, wie sie Debrid-Addons liefern. Torrents laufen auf dem Gerät nicht und werden ausgeblendet.
+Frames spielt nur direkte Links ab, wie sie Debrid-Addons liefern. Torrents laufen auf dem Gerät nicht. Ist Real-Debrid verbunden, holt Frames Torrents aus Addons wie Torrentio beim Abspielen selbst über Real-Debrid ab (eigene Adresse `frames-torrent://<hash>`, aufgelöst erst im Player). Ohne Real-Debrid bleiben sie ausgeblendet.
+
+Nach der Anmeldung führt eine Ersteinrichtung durch fünf Schritte: Stremio-Konto, Real-Debrid (Gerätecode wie am Fernseher oder API-Schlüssel), Webtor (WebTorrent in der Cloud, persönliche Addon-Adresse), Addons (Vorschlag Torrentio) und ein Verbindungstest mit echter Quellenabfrage. Unter Einstellungen → Verbindungen lässt sie sich jederzeit wieder öffnen.
 
 ## Stand
 

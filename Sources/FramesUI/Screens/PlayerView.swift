@@ -45,7 +45,7 @@ struct PlayerView: View {
                 newSession.jump(to: segment.end(duration: newSession.duration), flash: announce ? segment.kind.skippedLabel : nil)
             }
             let resume = model.resumePosition(metaId: route.item.metaId, videoId: route.item.videoId)
-            await newSession.start(route, settings: model.settings, resumeAt: resume)
+            await newSession.start(route, settings: model.settings, resumeAt: resume, resolver: model.linkResolver)
         }
         .onAppear { model.isPlayerActive = true }
         .onDisappear {
@@ -65,7 +65,7 @@ struct PlayerView: View {
         Task { await model.saveProgress(progress) }
         current = next
         let resume = model.resumePosition(metaId: next.item.metaId, videoId: next.item.videoId)
-        await session.start(next, settings: model.settings, resumeAt: resume)
+        await session.start(next, settings: model.settings, resumeAt: resume, resolver: model.linkResolver)
     }
 }
 

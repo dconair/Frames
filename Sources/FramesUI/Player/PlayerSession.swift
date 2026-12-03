@@ -131,7 +131,7 @@ final class PlayerSession {
 
     // MARK: Laden und Beenden
 
-    func start(_ route: PlayerRoute, settings: PlaybackSettings, resumeAt: Double?) async {
+    func start(_ route: PlayerRoute, settings: PlaybackSettings, resumeAt: Double?, resolver: StreamLinkResolver = StreamLinkResolver()) async {
         failure = nil
         hasEnded = false
         isBusy = true
@@ -139,9 +139,10 @@ final class PlayerSession {
         scrubTime = nil
         scrubImage = nil
         chapters = []
-        // Webtor leitet erst beim Abspielen zur Datei weiter. Was es ablehnt, wird hier zum Hinweis.
+        // Webtor leitet erst beim Abspielen zur Datei weiter, Torrents holt Real-Debrid erst jetzt ab.
+        // Was dabei abgelehnt wird, wird hier zum Hinweis.
         let url: URL
-        switch await StreamLinkResolver().resolve(route.url, headers: route.headers) {
+        switch await resolver.resolve(route.url, headers: route.headers) {
         case .play(let target):
             url = target
         case .blocked(let message):

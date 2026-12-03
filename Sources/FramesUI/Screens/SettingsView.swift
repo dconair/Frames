@@ -61,6 +61,26 @@ struct SettingsView: View {
 
                 StartSettingsSection()
 
+                SignalSectionHeader("Einstellungen // Verbindungen")
+
+                SettingRow("Real-Debrid", detail: realDebridText) {
+                    if model.isRealDebridConnected {
+                        Button("TRENNEN") { model.disconnectRealDebrid() }
+                            .buttonStyle(SignalButtonStyle())
+                    } else {
+                        Button("VERBINDEN") { model.openSetup() }
+                            .buttonStyle(SignalButtonStyle(.primary))
+                    }
+                }
+                SettingRow("Webtor", detail: webtorText) {
+                    EmptyView()
+                }
+                SettingRow("Einrichtung und Verbindungstest", detail: "Real-Debrid, Webtor und Addons Schritt für Schritt, am Ende ein Test") {
+                    Button("EINRICHTUNG ÖFFNEN") { model.openSetup() }
+                        .buttonStyle(SignalButtonStyle())
+                        .accessibilityIdentifier("einrichtung-oeffnen")
+                }
+
                 SignalSectionHeader("Einstellungen // Konto")
 
                 SettingRow("Stremio", detail: model.session?.email ?? "Nicht angemeldet") {
@@ -81,6 +101,19 @@ struct SettingsView: View {
         }
         .scrollIndicators(.hidden)
         .signalPage()
+        .task { await model.refreshRealDebridUser() }
+    }
+
+    private var realDebridText: String {
+        guard model.isRealDebridConnected else { return "Nicht verbunden · Torrents ohne Debrid-Addon bleiben ausgeblendet" }
+        guard let user = model.realDebridUser else { return "Verbunden" }
+        if let days = user.premiumDaysLeft() { return "\(user.username) · Premium noch \(days) Tage" }
+        return user.isPremium ? "\(user.username) · Premium" : "\(user.username) · kein Premium"
+    }
+
+    private var webtorText: String {
+        guard let webtor = model.addons.first(where: Webtor.isWebtor) else { return "Nicht eingerichtet · optional" }
+        return Webtor.isSignedIn(webtor) ? "Verbunden über das Addon im Stremio-Konto" : "Installiert, aber ohne persönliche Adresse"
     }
 
     private var syncText: String {

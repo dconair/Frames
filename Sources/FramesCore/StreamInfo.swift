@@ -131,7 +131,7 @@ public struct StreamInfo: Sendable, Hashable {
 
     public init(text: String) {
         func has(_ pattern: String) -> Bool {
-            text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
+            Patterns.matches(pattern, in: text)
         }
 
         if has(#"\b(2160p|4k|uhd)\b"#) { resolution = .uhd }
@@ -199,7 +199,7 @@ public struct StreamInfo: Sendable, Hashable {
     /// Liest den Dienst aus den Schreibweisen der Addons: „[RD+]“, „[⚡WT]“, „RD ⚡“, ausgeschrieben oder aus der Adresse.
     static func service(name: String?, text: String, url: URL?) -> Service? {
         func matches(_ pattern: String, in value: String, caseSensitive: Bool = false) -> Bool {
-            value.range(of: pattern, options: caseSensitive ? [.regularExpression] : [.regularExpression, .caseInsensitive]) != nil
+            Patterns.matches(pattern, in: value, caseInsensitive: !caseSensitive)
         }
         // In eckigen Klammern, mit Blitz, Plus oder „download“ davor oder dahinter.
         for (tag, service) in serviceTags where matches("\\[[⚡⬇⏳ ]*\(tag)(\\+|⚡| download)?[ ⚡⬇⏳]*\\]", in: text) {
@@ -226,7 +226,7 @@ public struct StreamInfo: Sendable, Hashable {
     }
 
     private static func groups(_ pattern: String, in text: String) -> [String]? {
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return nil }
+        guard let regex = Patterns.regex(pattern, caseInsensitive: true) else { return nil }
         let range = NSRange(text.startIndex..., in: text)
         guard let match = regex.firstMatch(in: text, range: range) else { return nil }
         return (0..<match.numberOfRanges).map { index in
@@ -269,6 +269,9 @@ public struct SourcedStream: Sendable, Hashable, Identifiable {
     public var addonName: String
     public var info: StreamInfo
     public var index: Int
+    /// Ein Torrent, den Frames beim Abspielen selbst über Real-Debrid holt. Ob die Datei dort schon liegt,
+    /// zeigt sich erst dann, deshalb stehen solche Quellen hinter fertigen Debrid-Links.
+    public var isTorrentViaDebrid = false
 
     public var id: String { "\(addonName)#\(index)" }
 
@@ -291,9 +294,13 @@ public enum StreamRanker {
     public static func ranked(
         _ streams: [SourcedStream], preferences: PlaybackSettings = .init(), sort: StreamSort = .recommended
     ) -> [SourcedStream] {
+        // Schlüssel einmal je Quelle berechnen statt bei jedem Vergleich: die Liste wird bei jeder Änderung
+        // eines Filters neu sortiert, und Addons wie Torrentio liefern oft mehrere hundert Quellen.
         streams
             .filter { $0.stream.playableURL != nil }
-            .sorted { key($0, preferences, sort) > key($1, preferences, sort) }
+            .map { (item: $0, key: key($0, preferences, sort)) }
+            .sorted { $0.key > $1.key }
+            .map(\.item)
     }
 
     private static func key(_ item: SourcedStream, _ preferences: PlaybackSettings, _ sort: StreamSort) -> [Int] {
@@ -319,7 +326,8 @@ public enum StreamRanker {
 
     private static func score(_ item: SourcedStream, _ preferences: PlaybackSettings) -> [Int] {
         let info = item.info
-        let cached = info.isCached == false ? 0 : 1
+        // Fertig bei einem Dienst vor „erst bei Real-Debrid nachsehen“ vor „muss erst geladen werden“.
+        let cached = info.isCached == false ? 0 : item.isTorrentViaDebrid ? 1 : 2
         // Über der Obergrenze liegende Auflösungen rutschen hinter alle passenden.
         let resolution: Int
         if let value = info.resolution {
@@ -340,5 +348,35 @@ extension Array where Element == Int {
     fileprivate static func > (lhs: [Int], rhs: [Int]) -> Bool {
         for (left, right) in zip(lhs, rhs) where left != right { return left > right }
         return false
+    }
+}
+
+/// Übersetzte Suchmuster, einmal je Muster statt bei jedem Aufruf.
+///
+/// `StreamInfo` prüft für jede Quelle rund dreißig Muster. Bei Addons mit mehreren hundert Quellen kostete
+/// das Übersetzen der Muster den größten Teil der Zeit, bis die Liste erscheint.
+enum Patterns {
+    private final class Cache: @unchecked Sendable {
+        let lock = NSLock()
+        var compiled: [String: NSRegularExpression] = [:]
+    }
+
+    private static let cache = Cache()
+
+    static func regex(_ pattern: String, caseInsensitive: Bool) -> NSRegularExpression? {
+        let key = (caseInsensitive ? "i:" : "s:") + pattern
+        cache.lock.lock()
+        defer { cache.lock.unlock() }
+        if let regex = cache.compiled[key] { return regex }
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: caseInsensitive ? [.caseInsensitive] : []) else {
+            return nil
+        }
+        cache.compiled[key] = regex
+        return regex
+    }
+
+    static func matches(_ pattern: String, in text: String, caseInsensitive: Bool = true) -> Bool {
+        guard let regex = regex(pattern, caseInsensitive: caseInsensitive) else { return false }
+        return regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
     }
 }

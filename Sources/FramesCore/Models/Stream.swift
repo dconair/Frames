@@ -4,6 +4,10 @@ import Foundation
 public struct Stream: Decodable, Sendable, Hashable {
     public var url: URL?
     public var infoHash: String?
+    /// Stelle der Datei im Torrent, ab 0 gezählt. Nur bei Torrents.
+    public var fileIndex: Int?
+    /// Tracker und DHT-Hinweise zum Torrent, etwa `tracker:udp://…`.
+    public var sources: [String]
     public var ytId: String?
     public var externalUrl: URL?
     public var name: String?
@@ -16,13 +20,15 @@ public struct Stream: Decodable, Sendable, Hashable {
     public var subtitles: [Subtitle]
 
     public init(
-        url: URL? = nil, infoHash: String? = nil, ytId: String? = nil, externalUrl: URL? = nil,
+        url: URL? = nil, infoHash: String? = nil, fileIndex: Int? = nil, sources: [String] = [], ytId: String? = nil, externalUrl: URL? = nil,
         name: String? = nil, title: String? = nil, filename: String? = nil, videoSize: Int64? = nil,
         bingeGroup: String? = nil, notWebReady: Bool = false, requestHeaders: [String: String] = [:],
         subtitles: [Subtitle] = []
     ) {
         self.url = url
         self.infoHash = infoHash
+        self.fileIndex = fileIndex
+        self.sources = sources
         self.ytId = ytId
         self.externalUrl = externalUrl
         self.name = name
@@ -39,6 +45,8 @@ public struct Stream: Decodable, Sendable, Hashable {
         let c = try decoder.container(keyedBy: AnyKey.self)
         url = c.string("url").flatMap(URL.init(string:))
         infoHash = c.string("infoHash")
+        fileIndex = c.int("fileIdx")
+        sources = c.strings("sources")
         ytId = c.string("ytId")
         externalUrl = c.string("externalUrl").flatMap(URL.init(string:))
         name = c.string("name")
@@ -65,8 +73,10 @@ public struct Stream: Decodable, Sendable, Hashable {
     }
 
     /// Frames spielt nur direkte Links ab, also das, was Debrid-Addons liefern. Torrents laufen auf dem Gerät nicht.
+    /// Ausnahme: Torrents, die `TorrentStreams` für Real-Debrid vorbereitet hat. Die löst der Player über Real-Debrid auf.
     public var playableURL: URL? {
         if case .direct(let url) = kind { return url }
+        if let url, TorrentLink.isTorrentLink(url) { return url }
         return nil
     }
 }
