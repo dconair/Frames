@@ -168,9 +168,11 @@ struct MetaCard: View {
 }
 
 /// Die Bühne oben auf Home, wie bei Google TV: Titel aus dem ersten Katalog wechseln alle acht Sekunden.
-/// Bild, Logo und Text wechseln mit eigener Bewegung, die Striche unten füllen sich bis zum nächsten Titel.
+/// Logo und Text wechseln mit eigener Bewegung, die Striche unten füllen sich bis zum nächsten Titel.
+/// Das Bild dazu liegt als `HomeBackdrop` hinter der ganzen Seite, damit es bis an jeden Rand reicht.
 struct HomeHero: View {
     let ref: CatalogRef
+    @Binding var current: Meta?
     @Environment(AppModel.self) private var model
     @State private var metas: [Meta] = []
     @State private var index = 0
@@ -180,9 +182,10 @@ struct HomeHero: View {
 
     private static let seconds = 8.0
 
-    private var height: CGFloat {
+    /// Mindesthöhe. Braucht der Text mehr, wächst die Bühne mit, statt ihn abzuschneiden.
+    static var height: CGFloat {
         #if os(tvOS)
-        return 640
+        return 760
         #else
         return max(300, Signal.pt(640))
         #endif
@@ -190,41 +193,22 @@ struct HomeHero: View {
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
+            Color.clear
             if let meta = metas.indices.contains(index) ? metas[index] : nil {
-                let art = ArtworkChoices(meta: meta)
-                ChainedImage(urls: art.backgrounds) { Color.clear }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .clipped()
-                    .id("bild-\(meta.id)")
-                    .transition(.asymmetric(
-                        insertion: .opacity.combined(with: .scale(scale: 1.08, anchor: .trailing)),
-                        removal: .opacity
-                    ))
-                LinearGradient(
-                    stops: [.init(color: Signal.Palette.background.opacity(0.95), location: 0),
-                            .init(color: Signal.Palette.background.opacity(0.55), location: 0.45),
-                            .init(color: .clear, location: 0.8)],
-                    startPoint: .leading, endPoint: .trailing
-                )
-                LinearGradient(colors: [.clear, Signal.Palette.background], startPoint: .center, endPoint: .bottom)
-
-                content(meta, art: art)
+                content(meta, art: ArtworkChoices(meta: meta))
                     .id("text-\(meta.id)")
                     .transition(.asymmetric(
                         insertion: .opacity.combined(with: .offset(x: Signal.pt(60))),
                         removal: .opacity.combined(with: .offset(x: -Signal.pt(30)))
                     ))
-            } else {
-                Signal.Palette.panel.opacity(0.4)
             }
         }
-        .frame(maxWidth: .infinity)
-        .frame(height: height)
-        .clipped()
+        .frame(maxWidth: .infinity, minHeight: Self.height, alignment: .bottomLeading)
         .animation(Signal.Motion.hero, value: index)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("home-buehne")
         #if os(iOS)
+        .contentShape(Rectangle())
         .gesture(DragGesture(minimumDistance: 30).onEnded { value in
             guard !metas.isEmpty, abs(value.translation.width) > abs(value.translation.height) else { return }
             advance(by: value.translation.width < 0 ? 1 : -1)
@@ -234,7 +218,10 @@ struct HomeHero: View {
             guard metas.isEmpty else { return }
             let page = try? await model.content.catalog(ref)
             let picked = (page?.metas ?? []).filter { $0.background != nil || Artwork.imdbID(from: $0.id) != nil }.prefix(6)
-            withAnimation(Signal.Motion.hero) { metas = Array(picked) }
+            withAnimation(Signal.Motion.hero) {
+                metas = Array(picked)
+                current = metas.first
+            }
             cycle += 1
         }
         .task(id: cycle) {
@@ -251,6 +238,7 @@ struct HomeHero: View {
         guard !metas.isEmpty else { return }
         withAnimation(Signal.Motion.hero) {
             index = (index + step + metas.count) % metas.count
+            current = metas[index]
         }
         cycle += 1
     }
@@ -307,12 +295,59 @@ struct HomeHero: View {
     }
 }
 
+/// Bild der Bühne hinter der ganzen Home-Seite: reicht bis an jeden Rand (auch unter die Seitenränder
+/// des Apple TV), fährt beim Scrollen mit halber Geschwindigkeit nach oben und blendet aus.
+private struct HomeBackdrop: View {
+    let meta: Meta?
+    let height: CGFloat
+    let scrolled: CGFloat
+
+    var body: some View {
+        let offset = max(0, scrolled)
+        VStack(spacing: 0) {
+            ZStack {
+                if let meta {
+                    ChainedImage(urls: ArtworkChoices(meta: meta).backgrounds) { Color.clear }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .clipped()
+                        .id("bild-\(meta.id)")
+                        .transition(.asymmetric(
+                            insertion: .opacity.combined(with: .scale(scale: 1.08, anchor: .trailing)),
+                            removal: .opacity
+                        ))
+                }
+                LinearGradient(
+                    stops: [.init(color: Signal.Palette.background.opacity(0.95), location: 0),
+                            .init(color: Signal.Palette.background.opacity(0.55), location: 0.45),
+                            .init(color: .clear, location: 0.8)],
+                    startPoint: .leading, endPoint: .trailing
+                )
+                LinearGradient(colors: [.clear, Signal.Palette.background], startPoint: .center, endPoint: .bottom)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: max(height, 1))
+            .clipped()
+            .offset(y: -offset * 0.5)
+            .opacity(height > 0 ? 1 - min(1, offset / height) * 0.9 : 0)
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .animation(Signal.Motion.hero, value: meta?.id)
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
 // MARK: Home, Filme, Serien
 
 struct HomeView: View {
     /// `nil` zeigt alles, sonst nur Kataloge dieses Typs.
     let type: String?
     @Environment(AppModel.self) private var model
+    @State private var heroMeta: Meta?
+    @State private var heroHeight: CGFloat = 0
+    @State private var scrolled: CGFloat = 0
 
     private var heading: (String, String) {
         switch type {
@@ -336,7 +371,8 @@ struct HomeView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Signal.pt(28)) {
                 if wide, let first = catalogs.first {
-                    HomeHero(ref: first)
+                    HomeHero(ref: first, current: $heroMeta)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heroHeight = $0 }
                         .padding(.bottom, -Signal.pt(20))
                 } else {
                     SignalPageHeader(eyebrow: heading.0, title: heading.1)
@@ -389,6 +425,14 @@ struct HomeView: View {
             .padding(.bottom, PageInsets.bottom)
         }
         .scrollIndicators(.hidden)
+        .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in
+            scrolled = y
+        }
+        .background(alignment: .top) {
+            if wide {
+                HomeBackdrop(meta: heroMeta, height: heroHeight, scrolled: scrolled)
+            }
+        }
         .signalPage()
         .ignoresSafeArea(edges: wide ? .top : [])
     }

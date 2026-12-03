@@ -45,6 +45,10 @@ struct ArtworkChoices: Hashable, Sendable {
     }
 }
 
+/// Wie lange eine Adresse laden darf, bevor die nächste drankommt. Ein Heimserver, der von unterwegs nicht
+/// erreichbar ist, antwortet oft gar nicht statt mit einem Fehler; ohne Frist bliebe die Fläche dann leer.
+let artworkPatience: Duration = .seconds(6)
+
 /// Lädt die erste Adresse der Liste, die ein Bild liefert, und blendet es weich ein.
 struct ChainedImage<Placeholder: View>: View {
     let urls: [URL]
@@ -66,6 +70,11 @@ struct ChainedImage<Placeholder: View>: View {
                     }
             default:
                 placeholder()
+                    .task(id: current) {
+                        try? await Task.sleep(for: artworkPatience)
+                        guard !Task.isCancelled, let current, index < urls.count, urls[index] == current else { return }
+                        index += 1
+                    }
             }
         }
         .onChange(of: urls) { _, _ in index = 0 }
@@ -101,7 +110,11 @@ struct TitleLogo: View {
                             if index + 1 < urls.count { index += 1 } else { gaveUp = true }
                         }
                     default:
-                        Color.clear
+                        Color.clear.task(id: url) {
+                            try? await Task.sleep(for: artworkPatience)
+                            guard !Task.isCancelled, urls.indices.contains(index), urls[index] == url else { return }
+                            if index + 1 < urls.count { index += 1 } else { gaveUp = true }
+                        }
                     }
                 }
                 .frame(maxWidth: maxWidth, maxHeight: maxHeight, alignment: alignment)
