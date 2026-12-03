@@ -55,6 +55,19 @@ public enum SignalTypeface: String, CaseIterable, Sendable {
     }
 }
 
+/// Form der Tasten. „Kantig“ ist der Signal-Look mit Rahmen, „Kapsel“ der weichere Gegenentwurf:
+/// runde Enden, matte Fläche statt Rahmen, die Haupttaste leuchtet.
+public enum SignalButtonLook: String, CaseIterable, Sendable {
+    case kantig, kapsel
+
+    public var label: String {
+        switch self {
+        case .kantig: return "KANTIG"
+        case .kapsel: return "KAPSEL"
+        }
+    }
+}
+
 /// Das gewählte Erscheinungsbild. Views, die Farben oder Schriften aus `Signal` lesen,
 /// zeichnen sich bei einer Änderung von selbst neu. Die Wahl bleibt über Neustarts erhalten.
 @Observable
@@ -63,9 +76,19 @@ public final class SignalAppearance: @unchecked Sendable {
 
     private static let themeKey = "frames.appearance.theme"
     private static let typefaceKey = "frames.appearance.typeface"
+    private static let buttonLookKey = "frames.appearance.buttonLook"
 
     private var storedTheme: SignalColorTheme
     private var storedTypeface: SignalTypeface
+    private var storedButtonLook: SignalButtonLook
+
+    public var buttonLook: SignalButtonLook {
+        get { storedButtonLook }
+        set {
+            storedButtonLook = newValue
+            UserDefaults.standard.set(newValue.rawValue, forKey: Self.buttonLookKey)
+        }
+    }
 
     public var theme: SignalColorTheme {
         get { storedTheme }
@@ -87,6 +110,8 @@ public final class SignalAppearance: @unchecked Sendable {
         let defaults = UserDefaults.standard
         storedTheme = defaults.string(forKey: Self.themeKey).flatMap(SignalColorTheme.init(rawValue:)) ?? .limette
         storedTypeface = defaults.string(forKey: Self.typefaceKey).flatMap(SignalTypeface.init(rawValue:)) ?? .standard
+        // Standard bleibt der kantige Signal-Look, die Kapsel ist in den Einstellungen wählbar.
+        storedButtonLook = defaults.string(forKey: Self.buttonLookKey).flatMap(SignalButtonLook.init(rawValue:)) ?? .kantig
     }
 }
 
