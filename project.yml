@@ -30,6 +30,11 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: app.frames.Frames
             CFBundleURLSchemes: [frames]
+        # Jellyfin läuft im Heimnetz meist ohne HTTPS (http://192.168.…:8096), Debrid-Links teils auch.
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+          NSAllowsLocalNetworking: true
+        NSLocalNetworkUsageDescription: Frames verbindet sich mit deinem Jellyfin-Server im Heimnetz.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.frames.Frames
