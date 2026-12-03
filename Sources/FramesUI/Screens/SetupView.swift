@@ -123,6 +123,7 @@ struct SetupView: View {
             Button("FERTIG · LOS GEHT'S") { model.finishSetup() }
                 .buttonStyle(SignalButtonStyle(.primary))
                 .accessibilityIdentifier("einrichtung-fertig")
+                .setupPrimaryFocus()
         }
     }
 }
@@ -145,6 +146,27 @@ private struct SetupProgress: View {
 }
 
 // MARK: Gemeinsame Teile
+
+/// Am Fernseher landet der Fokus beim Öffnen eines Schritts auf dessen Haupttaste,
+/// statt dort zu bleiben, wo die Taste „Weiter“ des vorigen Schritts war.
+private struct PrimaryFocus: ViewModifier {
+    @FocusState private var isFocused: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .focused($isFocused)
+            #if os(tvOS)
+            .task {
+                try? await Task.sleep(for: .milliseconds(300))
+                isFocused = true
+            }
+            #endif
+    }
+}
+
+private extension View {
+    func setupPrimaryFocus() -> some View { modifier(PrimaryFocus()) }
+}
 
 /// Erklärender Absatz in der Grundschrift.
 private struct SetupText: View {
@@ -286,6 +308,7 @@ private struct RealDebridStep: View {
                 .buttonStyle(SignalButtonStyle(.primary))
                 .disabled(isRequesting)
                 .accessibilityIdentifier("realdebrid-code")
+                .setupPrimaryFocus()
             #if !os(tvOS)
             // Am Fernseher ist Abtippen mühsam, dort reicht der Code.
             if showsTokenField {
@@ -492,6 +515,7 @@ private struct WebtorStep: View {
             .buttonStyle(SignalButtonStyle(.primary))
             .disabled(isInstalling || address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             .accessibilityIdentifier("webtor-hinzufuegen")
+            .setupPrimaryFocus()
     }
 
     private func install() {
@@ -589,6 +613,7 @@ private struct AddonsStep: View {
             .buttonStyle(SignalButtonStyle(.primary))
             .disabled(isInstalling)
             .accessibilityIdentifier("torrentio-hinzufuegen")
+            .setupPrimaryFocus()
         }
         .padding(Signal.pt(26))
         .frame(maxWidth: .infinity, alignment: .leading)

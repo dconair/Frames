@@ -201,6 +201,8 @@ final class FramesUITests: XCTestCase {
         XCTAssertTrue(element.waitForExistence(timeout: 20), "Taste \(element) fehlt.")
         #if os(tvOS)
         let remote = XCUIRemote.shared
+        // Jeder Schritt setzt den Fokus selbst auf seine Haupttaste. Erst wenn das nicht greift, wird gesucht.
+        for _ in 0..<4 where !element.hasFocus { usleep(500_000) }
         let route: [XCUIRemote.Button] = Array(repeating: .down, count: 8) + Array(repeating: .right, count: 4)
             + Array(repeating: .up, count: 10) + Array(repeating: .left, count: 4)
         for direction in route where !element.hasFocus {
