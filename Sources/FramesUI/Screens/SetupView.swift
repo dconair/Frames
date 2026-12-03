@@ -4,9 +4,9 @@ import FramesCore
 
 /// Die Schritte der Ersteinrichtung. Schritt 1 ist die Anmeldung bei Stremio (`LoginView`).
 enum SetupStep: Int, CaseIterable, Identifiable {
-    case realDebrid = 2, webtor, addons, check
+    case realDebrid = 2, webtor, jellyfin, addons, check
 
-    static let total = 5
+    static let total = 6
     var id: Int { rawValue }
 
     static func eyebrow(_ number: Int) -> String {
@@ -17,6 +17,7 @@ enum SetupStep: Int, CaseIterable, Identifiable {
         switch self {
         case .realDebrid: return "Real-Debrid verbinden"
         case .webtor: return "Webtor einrichten"
+        case .jellyfin: return "Jellyfin verbinden"
         case .addons: return "Addons prüfen"
         case .check: return "Verbindung testen"
         }
@@ -26,13 +27,14 @@ enum SetupStep: Int, CaseIterable, Identifiable {
         switch self {
         case .realDebrid: return "REAL-DEBRID"
         case .webtor: return "WEBTOR"
+        case .jellyfin: return "JELLYFIN"
         case .addons: return "ADDONS"
         case .check: return "TEST"
         }
     }
 }
 
-/// Geführte Ersteinrichtung nach der Anmeldung: Real-Debrid, Webtor, Addons, Verbindungstest.
+/// Geführte Ersteinrichtung nach der Anmeldung: Real-Debrid, Webtor, Jellyfin, Addons, Verbindungstest.
 /// Jeder Schritt lässt sich überspringen und später unter Einstellungen wieder öffnen.
 struct SetupView: View {
     @Environment(AppModel.self) private var model
@@ -63,6 +65,7 @@ struct SetupView: View {
                     switch step {
                     case .realDebrid: RealDebridStep()
                     case .webtor: WebtorStep()
+                    case .jellyfin: JellyfinStep()
                     case .addons: AddonsStep()
                     case .check: CheckStep()
                     }
@@ -90,6 +93,7 @@ struct SetupView: View {
         switch step {
         case .realDebrid: return model.isRealDebridConnected
         case .webtor: return model.addons.contains { Webtor.isWebtor($0) && Webtor.isSignedIn($0) }
+        case .jellyfin: return model.isJellyfinConnected
         case .addons, .check: return true
         }
     }
@@ -130,7 +134,7 @@ struct SetupView: View {
     }
 }
 
-/// Fünf Striche oben rechts: erledigt, aktuell, offen.
+/// Ein Strich je Schritt oben rechts: erledigt, aktuell, offen.
 private struct SetupProgress: View {
     let step: SetupStep
 
@@ -543,7 +547,226 @@ private struct WebtorStep: View {
     }
 }
 
-// MARK: Schritt 4: Addons
+// MARK: Schritt 4: Jellyfin
+
+/// Der eigene Medienserver als dritte Quelle. Adresse eingeben, dann Quick Connect (Code in einer
+/// angemeldeten Jellyfin-App bestätigen) oder Benutzername und Passwort.
+private struct JellyfinStep: View {
+    @Environment(AppModel.self) private var model
+    @State private var address = TestHooks.demoJellyfinAddress
+    @State private var serverName: String?
+    @State private var code: JellyfinQuickConnect?
+    @State private var username = ""
+    @State private var password = ""
+    @State private var showsPassword = false
+    @State private var isWorking = false
+    @State private var message: (text: String, isError: Bool)?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Signal.pt(22)) {
+            SetupText("Hast du einen eigenen Jellyfin-Server, holt Frames deine Filme und Serien direkt von dort: "
+                + "„Weiter ansehen“ und Neues erscheinen auf Home, und bei jedem Titel steht deine eigene Datei ganz oben "
+                + "in der Quellenliste. Logos und Hintergründe des Servers nutzt Frames mit. Optional.")
+
+            if let server = model.jellyfin {
+                connected(server)
+            } else if let code {
+                pending(code)
+            } else if serverName != nil {
+                signIn
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Signal.pt(14)) { addressField; findButton }
+                    VStack(alignment: .leading, spacing: Signal.pt(14)) { addressField; findButton }
+                }
+                Text("ZUM BEISPIEL 192.168.1.20:8096 ODER HTTPS://JELLYFIN.DEINE-DOMAIN.DE")
+                    .font(.signalMono(14))
+                    .foregroundStyle(Signal.Palette.textMuted)
+            }
+
+            if let message, message.isError || !model.isJellyfinConnected {
+                StatusLine(text: message.text, color: message.isError ? Signal.Palette.danger : Signal.Palette.lime, identifier: "jellyfin-meldung")
+            }
+        }
+        .task(id: code?.secret) { await poll() }
+    }
+
+    private var addressField: some View {
+        SetupField(placeholder: "Adresse deines Jellyfin-Servers", text: $address, identifier: "jellyfin-adresse") { find() }
+    }
+
+    private var findButton: some View {
+        Button(isWorking ? "WIRD GESUCHT" : "SERVER SUCHEN") { find() }
+            .buttonStyle(SignalButtonStyle(.primary))
+            .disabled(isWorking || address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .accessibilityIdentifier("jellyfin-suchen")
+            .setupPrimaryFocus()
+    }
+
+    private var signIn: some View {
+        VStack(alignment: .leading, spacing: Signal.pt(16)) {
+            StatusLine(text: "Gefunden · \(serverName ?? "")", color: Signal.Palette.lime, identifier: "jellyfin-gefunden")
+            Button(isWorking ? "CODE WIRD ANGEFORDERT" : "MIT QUICK CONNECT ANMELDEN") { startQuickConnect() }
+                .buttonStyle(SignalButtonStyle(.primary))
+                .disabled(isWorking)
+                .accessibilityIdentifier("jellyfin-quickconnect")
+                .setupPrimaryFocus()
+            if showsPassword {
+                SetupField(placeholder: "Benutzername", text: $username, identifier: "jellyfin-benutzer") {}
+                SecureField("Passwort", text: $password)
+                    .font(.signalMono(18))
+                    .foregroundStyle(Signal.Palette.text)
+                    .onSubmit { signInWithPassword() }
+                    #if os(macOS)
+                    .textFieldStyle(.plain)
+                    #endif
+                    #if !os(tvOS)
+                    .padding(.horizontal, Signal.pt(26))
+                    .frame(minWidth: 220, minHeight: Signal.Control.fieldHeight)
+                    .signalPanel()
+                    #endif
+                Button("ANMELDEN") { signInWithPassword() }
+                    .buttonStyle(SignalButtonStyle(.primary))
+                    .disabled(isWorking || username.isEmpty)
+            } else {
+                Button("ODER MIT PASSWORT") { showsPassword = true }
+                    .buttonStyle(SignalButtonStyle())
+            }
+            Button("ANDERE ADRESSE") {
+                serverName = nil
+                message = nil
+            }
+            .buttonStyle(SignalButtonStyle())
+        }
+        .padding(Signal.pt(26))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .signalPanel()
+    }
+
+    private func pending(_ code: JellyfinQuickConnect) -> some View {
+        VStack(alignment: .leading, spacing: Signal.pt(14)) {
+            Text("ÖFFNE JELLYFIN AUF HANDY ODER COMPUTER › PROFIL › QUICK CONNECT UND GIB EIN:")
+                .font(.signalMono(16, .bold))
+                .foregroundStyle(Signal.Palette.textMuted)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(code.code)
+                .font(.signalMono(64, .bold))
+                .tracking(8)
+                .foregroundStyle(Signal.Palette.lime)
+                .accessibilityIdentifier("jellyfin-code")
+            HStack(spacing: Signal.pt(12)) {
+                ProgressView().tint(Signal.Palette.lime)
+                Text("WARTET AUF BESTÄTIGUNG")
+                    .font(.signalMono(15))
+                    .foregroundStyle(Signal.Palette.textMuted)
+            }
+            Button("ABBRECHEN") { self.code = nil }
+                .buttonStyle(SignalButtonStyle())
+        }
+        .padding(Signal.pt(26))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .signalPanel(active: true)
+    }
+
+    private func connected(_ server: JellyfinServer) -> some View {
+        VStack(alignment: .leading, spacing: Signal.pt(16)) {
+            StatusLine(
+                text: "Verbunden · \(server.serverName) · \(server.userName)", color: Signal.Palette.lime, identifier: "jellyfin-status"
+            )
+            Text(server.url.absoluteString.uppercased())
+                .font(.signalMono(15))
+                .foregroundStyle(Signal.Palette.textMuted)
+            Button("TRENNEN") {
+                model.disconnectJellyfin()
+                serverName = nil
+                message = nil
+            }
+            .buttonStyle(SignalButtonStyle())
+        }
+        .padding(Signal.pt(26))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .signalPanel(active: true)
+    }
+
+    private func find() {
+        guard !isWorking else { return }
+        guard let auth = model.jellyfinAuth(address: address) else {
+            message = ("Das ist keine Adresse. Gib Rechnername oder IP mit Port ein, etwa 192.168.1.20:8096.", true)
+            return
+        }
+        isWorking = true
+        message = nil
+        Task {
+            do {
+                let info = try await auth.publicInfo()
+                withAnimation(Signal.Motion.sheet) { serverName = info.serverName }
+            } catch {
+                message = (Self.describe(error), true)
+            }
+            isWorking = false
+        }
+    }
+
+    private func startQuickConnect() {
+        guard let auth = model.jellyfinAuth(address: address) else { return }
+        isWorking = true
+        message = nil
+        Task {
+            do {
+                code = try await auth.initiateQuickConnect()
+            } catch {
+                message = (Self.describe(error), true)
+            }
+            isWorking = false
+        }
+    }
+
+    private func poll() async {
+        guard let code, let auth = model.jellyfinAuth(address: address) else { return }
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(2))
+            if Task.isCancelled { return }
+            do {
+                let server = try await auth.pollQuickConnect(code)
+                await model.connectJellyfin(server)
+                self.code = nil
+                message = ("Verbunden mit \(server.serverName)", false)
+                return
+            } catch JellyfinError.quickConnectPending {
+                continue
+            } catch {
+                self.code = nil
+                message = (Self.describe(error), true)
+                return
+            }
+        }
+    }
+
+    private func signInWithPassword() {
+        guard let auth = model.jellyfinAuth(address: address), !isWorking else { return }
+        isWorking = true
+        message = nil
+        Task {
+            do {
+                let server = try await auth.signIn(username: username, password: password)
+                password = ""
+                await model.connectJellyfin(server)
+                message = ("Verbunden mit \(server.serverName)", false)
+            } catch {
+                message = (Self.describe(error), true)
+            }
+            isWorking = false
+        }
+    }
+
+    private static func describe(_ error: Error) -> String {
+        if let error = error as? JellyfinError, let text = error.errorDescription { return text }
+        if let failure = error as? FramesError, case .network = failure { return JellyfinError.notJellyfin.errorDescription ?? "" }
+        return (error as? LocalizedError)?.errorDescription ?? "Der Server ist gerade nicht erreichbar."
+    }
+}
+
+// MARK: Schritt 5: Addons
 
 private struct AddonsStep: View {
     @Environment(AppModel.self) private var model
@@ -652,7 +875,7 @@ private struct AddonsStep: View {
     }
 }
 
-// MARK: Schritt 5: Verbindungstest
+// MARK: Schritt 6: Verbindungstest
 
 private struct CheckStep: View {
     @Environment(AppModel.self) private var model
@@ -660,7 +883,9 @@ private struct CheckStep: View {
     @State private var isRunning = false
     @State private var run = 0
 
-    private static let pending = ["Stremio-Konto", "Stream-Addons", "Real-Debrid", "Webtor (WebTorrent in der Cloud)", "Testabfrage „Inception“"]
+    private static let pending = [
+        "Stremio-Konto", "Stream-Addons", "Real-Debrid", "Webtor (WebTorrent in der Cloud)", "Jellyfin", "Testabfrage „Inception“",
+    ]
 
     var body: some View {
         VStack(alignment: .leading, spacing: Signal.pt(16)) {
@@ -708,8 +933,30 @@ private struct CheckStep: View {
         items.append(await check.addons(list))
         items.append(await check.realDebrid(model.realDebrid))
         items.append(await check.webtor(list))
+        items.append(await jellyfinCheck())
         items.append(await check.sources(list, debrid: model.isRealDebridConnected))
         isRunning = false
+    }
+}
+
+extension CheckStep {
+    /// Jellyfin ist optional: ohne Server „übersprungen“, sonst eine kleine Anfrage an die Bibliothek.
+    fileprivate func jellyfinCheck() async -> ConnectionCheckItem {
+        guard let client = model.jellyfinClient else {
+            return ConnectionCheckItem(id: "jellyfin", title: "Jellyfin", detail: "Nicht verbunden, optional", state: .skipped)
+        }
+        do {
+            let resume = try await client.resume(limit: 5)
+            return ConnectionCheckItem(
+                id: "jellyfin", title: "Jellyfin",
+                detail: "\(client.server.serverName) erreichbar · \(resume.count) angefangen", state: .ok
+            )
+        } catch {
+            return ConnectionCheckItem(
+                id: "jellyfin", title: "Jellyfin",
+                detail: (error as? LocalizedError)?.errorDescription ?? "Nicht erreichbar", state: .failed
+            )
+        }
     }
 }
 
