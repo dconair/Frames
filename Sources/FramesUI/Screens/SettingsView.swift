@@ -199,7 +199,7 @@ private struct LogoDiscSettings: View {
         LogoDiscPreview()
 
         SettingRow("Titel-Logos", detail: "Hilfe für Logos auf hellen oder unruhigen Bildern. Auto misst Logo und Hintergrund") {
-            SignalSegments(LogoStyle.allCases.map { ($0, $0.label) }, selection: $model.settings.logoStyle)
+            WideSegments(LogoStyle.allCases.map { ($0, $0.label) }, selection: $model.settings.logoStyle)
         }
         SettingRow("Stärke", detail: "Wie deutlich Schatten, Kontur, Schleier oder Glas wirken") {
             SignalSegments(LogoStrength.allCases.map { ($0, $0.label) }, selection: $model.settings.logoStrength)
@@ -208,17 +208,17 @@ private struct LogoDiscSettings: View {
             SignalSegments([(true, "AN"), (false, "AUS")], selection: $model.settings.logoTintDark)
         }
         SettingRow("Disc beim Pausieren", detail: "Hülle oben rechts, Ruhebild nach einer Weile oder Disc in der Mitte") {
-            SignalSegments(PauseDiscStyle.allCases.map { ($0, $0.label) }, selection: $model.settings.pauseDisc)
+            WideSegments(PauseDiscStyle.allCases.map { ($0, $0.label) }, selection: $model.settings.pauseDisc)
         }
         if model.settings.pauseDisc != .off {
             SettingRow("Aufdruck", detail: "Cover wie im Laden, silberne Datenseite oder der echte Scan von fanart.tv") {
-                SignalSegments(DiscPrint.allCases.map { ($0, $0.label) }, selection: $model.settings.discPrint)
+                WideSegments(DiscPrint.allCases.map { ($0, $0.label) }, selection: $model.settings.discPrint)
             }
             SettingRow("Umdrehung", detail: "Eine Runde in \(model.settings.discSpeed.rawValue) Sekunden") {
                 SignalSegments(DiscSpeed.allCases.map { ($0, $0.label) }, selection: $model.settings.discSpeed)
             }
             SettingRow("Hülle", detail: "Nach Quelle: schwarz bei 4K, blau bei Blu-ray") {
-                SignalSegments(DiscCaseColor.allCases.map { ($0, $0.label) }, selection: $model.settings.discCaseColor)
+                WideSegments(DiscCaseColor.allCases.map { ($0, $0.label) }, selection: $model.settings.discCaseColor)
             }
             if model.settings.pauseDisc == .screensaver {
                 SettingRow("Ruhebild nach", detail: "So lange bleibt die Bedienung in der Pause stehen") {
@@ -230,6 +230,31 @@ private struct LogoDiscSettings: View {
             SignalSegments([(true, "AN"), (false, "AUS")], selection: $model.settings.discWikidata)
         }
         FanartKeyRow()
+    }
+}
+
+/// Viele Optionen in einer Zeile. Passt die Zeile nicht, lässt sie sich seitwärts schieben, statt die Wörter umzubrechen.
+private struct WideSegments<Value: Hashable>: View {
+    let options: [(Value, String)]
+    @Binding var selection: Value
+
+    init(_ options: [(Value, String)], selection: Binding<Value>) {
+        self.options = options
+        self._selection = selection
+    }
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            SignalSegments(options, selection: $selection)
+                .fixedSize(horizontal: true, vertical: false)
+            ScrollView(.horizontal) {
+                SignalSegments(options, selection: $selection)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .padding(.vertical, 4)
+            }
+            .scrollIndicators(.hidden)
+            .scrollClipDisabled()
+        }
     }
 }
 

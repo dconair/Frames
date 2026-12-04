@@ -54,14 +54,30 @@ struct PauseScreensaver: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let caseWidth = min(proxy.size.height * 0.62 * DiscGeometry.caseSize.width / DiscGeometry.caseSize.height, proxy.size.width * 0.25)
-            HStack(alignment: .center, spacing: Signal.pt(40)) {
-                details
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                CaseWithDisc(label: label, look: look, caseWidth: caseWidth, spinning: true, period: period, towardLeading: true, reach: 0.5)
+            let size = proxy.size
+            let ratio = DiscGeometry.caseSize.width / DiscGeometry.caseSize.height
+            if size.width > size.height * 1.2 {
+                // Quer: links die Angaben, rechts Hülle und Disc.
+                let caseWidth = min(size.height * 0.62 * ratio, size.width * 0.25)
+                HStack(alignment: .center, spacing: Signal.pt(40)) {
+                    details
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    CaseWithDisc(label: label, look: look, caseWidth: caseWidth, spinning: true, period: period, towardLeading: true, reach: 0.5)
+                }
+                .padding(.horizontal, max(28, Signal.pt(110)))
+                .frame(width: size.width, height: size.height)
+            } else {
+                // Hochkant: Hülle und Disc oben, die Angaben darunter.
+                let caseWidth = min(size.width * 0.42, size.height * 0.36 * ratio)
+                VStack(alignment: .leading, spacing: 28) {
+                    CaseWithDisc(label: label, look: look, caseWidth: caseWidth, spinning: true, period: period, towardLeading: false, reach: 0.5)
+                        .frame(maxWidth: .infinity)
+                    details
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(.horizontal, 28)
+                .frame(width: size.width, height: size.height)
             }
-            .padding(.horizontal, max(28, Signal.pt(110)))
-            .frame(width: proxy.size.width, height: proxy.size.height)
         }
         .background {
             ZStack {
@@ -107,7 +123,8 @@ struct PauseScreensaver: View {
                         Capsule().fill(Signal.Palette.limeFill).frame(width: bar.size.width * fraction)
                     }
                 }
-                .frame(width: max(160, Signal.pt(520)), height: max(3, Signal.pt(6)))
+                .frame(maxWidth: max(160, Signal.pt(520)))
+                .frame(height: max(3, Signal.pt(6)))
                 Text("\(formatPlaybackTime(time))  /  \(formatPlaybackTime(duration))")
                     .font(.signalMono(20, .medium))
                     .foregroundStyle(Signal.Palette.text)
