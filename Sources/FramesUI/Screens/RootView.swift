@@ -25,6 +25,33 @@ public struct RootView: View {
         videoId: "tt0903747:1:1", subtitle: "S01 E01 · Pilot"
     )
 
+    /// Echte Titel für die Aufnahmen von Hülle und Disc. Alles Weitere holt die App wie sonst auch aus den Quellen.
+    private static var discTestItem: (item: PlaybackItem, resolution: StreamInfo.Resolution) {
+        switch TestHooks.discTitle {
+        case "breakingbad":
+            return (PlaybackItem(
+                metaId: "tt0903747", type: "series", name: "Breaking Bad", poster: nil,
+                videoId: "tt0903747:2:1", subtitle: "S02 E01 · Seven Thirty-Seven", year: 2008
+            ), .fullHD)
+        case "oppenheimer":
+            return (PlaybackItem(
+                metaId: "tt15398776", type: "movie", name: "Oppenheimer", poster: nil,
+                videoId: "tt15398776", subtitle: "2023", runtimeMinutes: 180, year: 2023
+            ), .uhd)
+        case "interstellar":
+            return (PlaybackItem(
+                metaId: "tt0816692", type: "movie", name: "Interstellar", poster: nil,
+                videoId: "tt0816692", subtitle: "2014", runtimeMinutes: 169, year: 2014
+            ), .fullHD)
+        default:
+            return (PlaybackItem(
+                metaId: "tt15239678", type: "movie", name: "Dune: Part Two", poster: nil,
+                videoId: "tt15239678", subtitle: "2024", runtimeMinutes: 167, year: 2024,
+                cast: ["Timothée Chalamet", "Zendaya", "Rebecca Ferguson", "Javier Bardem"]
+            ), .uhd)
+        }
+    }
+
     public var body: some View {
         ZStack {
             Signal.Palette.background.ignoresSafeArea()
@@ -43,11 +70,7 @@ public struct RootView: View {
                         PlayerView(route: PlayerRoute(url: video, headers: [:], item: TestHooks.playsEpisodes
                             ? Self.episodeTestItem
                             : TestHooks.discFilm
-                            ? PlaybackItem(
-                                metaId: "tt15239678", type: "movie", name: "Dune: Part Two", poster: nil,
-                                videoId: "tt15239678", subtitle: "2024", runtimeMinutes: 167, year: 2024,
-                                cast: ["Timothée Chalamet", "Zendaya", "Rebecca Ferguson", "Javier Bardem"]
-                            )
+                            ? Self.discTestItem.item
                             : TestHooks.opensXRay
                             ? PlaybackItem(
                                 metaId: "tt0903747", type: "series", name: "Breaking Bad", poster: nil,
@@ -57,7 +80,7 @@ public struct RootView: View {
                                 metaId: "frames-test", type: "movie", name: "Testvideo", poster: nil,
                                 videoId: "frames-test", subtitle: nil
                             ), origin: TestHooks.discFilm
-                                ? StreamOrigin(addonName: "Test", bingeGroup: nil, resolution: .uhd, service: nil)
+                                ? StreamOrigin(addonName: "Test", bingeGroup: nil, resolution: Self.discTestItem.resolution, service: nil)
                                 : nil))
                     }
                 } else {

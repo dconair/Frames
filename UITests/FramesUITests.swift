@@ -941,6 +941,42 @@ final class FramesUITests: XCTestCase {
         }
     }
 
+    /// Weitere echte Titel: eine Serie in 1080p, zwei Filme in 4K und 1080p. Alle Angaben kommen aus Addon, Metahub und Wikidata.
+    /// Ruhebild und Hülle, auf dem iPhone und iPad zusätzlich quer.
+    func testDiscTitel() {
+        for title in ["breakingbad", "oppenheimer", "interstellar"] {
+            for style in ["screensaver", "sleeve"] {
+                let app = XCUIApplication()
+                app.launchArguments = ["-frames-gast", "-frames-disc-titel", title, "-frames-disc", style]
+                app.launchEnvironment = ["FRAMES_TEST_VIDEO": sampleMP4]
+                #if os(iOS)
+                XCUIDevice.shared.orientation = .portrait
+                #endif
+                app.launch()
+                let status = app.descendants(matching: .any)["player-status"]
+                XCTAssertTrue(status.waitForExistence(timeout: 30), "Der Player ist nicht erschienen.")
+                _ = wait(for: "bild=true", in: status, seconds: 60)
+                let filled = wait(for: "Wikidata", in: status, seconds: 25)
+                print("FRAMES-UI Disc \(title) \(style) Angaben geladen=\(filled): \(status.label)")
+                sleep(2)
+                pausePlayer(in: app)
+                if style == "screensaver" {
+                    let resting = wait(for: "ruhe=true", in: status, seconds: 20)
+                    print("FRAMES-UI Disc \(title) Ruhebild=\(resting)")
+                }
+                sleep(4)
+                snap("73-\(title)-\(style)")
+                #if os(iOS)
+                XCUIDevice.shared.orientation = .landscapeLeft
+                sleep(4)
+                snap("73-\(title)-\(style)-quer")
+                XCUIDevice.shared.orientation = .portrait
+                #endif
+                app.terminate()
+            }
+        }
+    }
+
     /// Hält das Testvideo an: auf dem Fernseher mit „Auswählen“, auf dem iPhone über die Taste in der Mitte.
     private func pausePlayer(in app: XCUIApplication) {
         #if os(tvOS)

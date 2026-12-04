@@ -68,7 +68,10 @@ enum TestHooks {
     static var logoStyle: LogoStyle? { argument("-frames-logo").flatMap(LogoStyle.init(rawValue:)) }
 
     /// Der Testfilm tritt als bekannter Film auf, damit Hülle und Disc echte Angaben zeigen.
-    static var discFilm: Bool { process.arguments.contains("-frames-disc-film") }
+    static var discFilm: Bool { process.arguments.contains("-frames-disc-film") || discTitle != nil }
+
+    /// `-frames-disc-titel breakingbad`: anderer echter Titel für Hülle und Disc.
+    static var discTitle: String? { argument("-frames-disc-titel") }
 
     private static func argument(_ name: String) -> String? {
         guard let index = process.arguments.firstIndex(of: name), index + 1 < process.arguments.count else { return nil }
@@ -137,6 +140,7 @@ enum TestHooks {
     static let sampleSegments: MediaSegments? = nil
     static let episodeStreams: [SourcedStream]? = nil
     static let discFilm = false
+    static let discTitle: String? = nil
     #endif
 }
 #endif
