@@ -198,6 +198,7 @@ struct MainView: View {
                     #if !os(iOS)
                     .environment(\.heroFlight, flight)
                     .overlay { HeroFlightLayer(flight: flight) }
+                    .onChange(of: path.count) { old, new in flight.pathChanged(from: old, to: new) }
                     #endif
             } else {
                 VStack(spacing: 0) {
@@ -247,7 +248,10 @@ struct MainView: View {
         }
         // Jeder Bereich bekommt seinen eigenen Verlauf.
         .id(section)
-        .onChange(of: section) { _, _ in path = NavigationPath() }
+        .onChange(of: section) { _, _ in
+            flight.forget()
+            path = NavigationPath()
+        }
         .environment(\.heroNamespace, hero)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Signal.Palette.background)
