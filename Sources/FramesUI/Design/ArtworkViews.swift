@@ -104,7 +104,7 @@ struct TitleLogo: View {
             } else {
                 let url = urls[min(index, urls.count - 1)]
                 Group {
-                    if let image = (trimmed?.url == url ? trimmed?.image : nil) ?? LogoAnalyzer.readyLogo(url) {
+                    if let image = readyImage(for: url) {
                         logoImage(Image(decorative: image, scale: 1))
                             .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: alignment.unitPoint)))
                     } else {
@@ -130,6 +130,12 @@ struct TitleLogo: View {
             gaveUp = false
         }
         .task(id: measureKey) { await measure() }
+    }
+
+    /// Das beschnittene Logo, wenn es schon da ist: aus diesem Aufruf oder aus dem Speicher.
+    private func readyImage(for url: URL) -> CGImage? {
+        if let trimmed, trimmed.url == url { return trimmed.image }
+        return LogoAnalyzer.readyLogo(url)
     }
 
     private func logoImage(_ image: Image) -> some View {
@@ -194,6 +200,15 @@ struct TitleLogo: View {
             .modifier(LogoLook(treatment: treatment))
             .frame(maxWidth: maxWidth, alignment: alignment)
             .transition(.opacity)
+    }
+}
+
+private extension Alignment {
+    /// Von wo aus ein Logo beim Erscheinen wächst: von seiner Grundlinie aus.
+    var unitPoint: UnitPoint {
+        if horizontal == .center { return .bottom }
+        if horizontal == .trailing { return .bottomTrailing }
+        return .bottomLeading
     }
 }
 
