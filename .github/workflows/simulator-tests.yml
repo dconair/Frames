@@ -67,6 +67,9 @@ jobs:
             -skip-testing:FramesUITests/FramesUITests/testFarbschemaWaehlen \
             -skip-testing:FramesUITests/FramesUITests/testOverhaul \
             -skip-testing:FramesUITests/FramesUITests/testSkipAnsehen \
+            -skip-testing:FramesUITests/FramesUITests/testDisc \
+            -skip-testing:FramesUITests/FramesUITests/testLogos \
+            -skip-testing:FramesUITests/FramesUITests/testLogoDiscEinstellungen \
             -skipPackagePluginValidation 2>&1 \
             | tee xcodebuild.log \
             | grep -E "FRAMES-UI|error:|Test Case|Test Suite|TEST (SUCCEEDED|FAILED)|Executed|BUILD FAILED|Testing failed" || true
@@ -257,6 +260,50 @@ jobs:
         with:
           name: overhaul-${{ matrix.platform }}
           path: overhaul
+          if-no-files-found: ignore
+      # Disc beim Pausieren mit dem Testvideo als „Dune: Part Two“, Logo-Varianten auf Beispieltiteln, dazu die Einstellungen.
+      # Ohne Schlüssel für TMDB und fanart.tv: die Angaben kommen vom Addon, von Metahub und Wikidata.
+      - name: Logos und Disc aufnehmen
+        if: success() || failure()
+        run: |
+          mkdir -p logos-disc
+          for test in testDisc testLogos testLogoDiscEinstellungen; do
+            xcrun simctl io "$UDID" recordVideo --codec h264 --force "logos-disc/$test-${{ matrix.platform }}.mp4" &
+            AUFNAHME=$!
+            sleep 3
+            xcodebuild test \
+              -project Frames.xcodeproj \
+              -scheme Frames \
+              -destination "id=$UDID" \
+              -only-testing:FramesUITests/FramesUITests/$test \
+              -resultBundlePath logos-disc-$test.xcresult \
+              -skipPackagePluginValidation 2>&1 \
+              | grep -E "FRAMES-UI|error:|Test Case|TEST (SUCCEEDED|FAILED)" || true
+            kill -INT $AUFNAHME
+            wait $AUFNAHME || true
+            xcrun xcresulttool export attachments --path logos-disc-$test.xcresult --output-path logos-disc/bilder-$test || true
+          done
+          python3 - <<'PY'
+          import glob, json, os
+          for folder in glob.glob("logos-disc/bilder-*"):
+              try:
+                  manifest = json.load(open(os.path.join(folder, "manifest.json")))
+              except Exception:
+                  continue
+              for test in manifest:
+                  for item in test.get("attachments", []):
+                      source = os.path.join(folder, item.get("exportedFileName", ""))
+                      name = item.get("suggestedHumanReadableName") or ""
+                      if os.path.isfile(source) and name:
+                          safe = "".join("-" if c in '/"`:<>|*?\r\n' else c for c in name)
+                          os.replace(source, os.path.join(folder, safe))
+          PY
+          ls -la logos-disc logos-disc/* || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: logos-disc-${{ matrix.platform }}
+          path: logos-disc
           if-no-files-found: ignore
       # Stremio-Konto, Real-Debrid und Webtor beantwortet ein Testdienst in der App, es erscheint also kein echtes Konto.
       - name: Einrichtung aufnehmen

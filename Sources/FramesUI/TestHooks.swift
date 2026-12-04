@@ -58,6 +58,23 @@ enum TestHooks {
     /// Rückblick und Intro mit Countdown automatisch überspringen statt nur die Taste zu zeigen.
     static var autoSkip: Bool { process.arguments.contains("-frames-auto-skip") }
 
+    /// Disc beim Pausieren vorwählen: `-frames-disc screensaver`.
+    static var discStyle: PauseDiscStyle? { argument("-frames-disc").flatMap(PauseDiscStyle.init(rawValue:)) }
+
+    /// Aufdruck der Disc vorwählen: `-frames-disc-print data`.
+    static var discPrint: DiscPrint? { argument("-frames-disc-print").flatMap(DiscPrint.init(rawValue:)) }
+
+    /// Logo-Hilfe vorwählen: `-frames-logo glass`.
+    static var logoStyle: LogoStyle? { argument("-frames-logo").flatMap(LogoStyle.init(rawValue:)) }
+
+    /// Der Testfilm tritt als bekannter Film auf, damit Hülle und Disc echte Angaben zeigen.
+    static var discFilm: Bool { process.arguments.contains("-frames-disc-film") }
+
+    private static func argument(_ name: String) -> String? {
+        guard let index = process.arguments.firstIndex(of: name), index + 1 < process.arguments.count else { return nil }
+        return process.arguments[index + 1]
+    }
+
     /// Zeitmarken passend zum etwa 52 Sekunden langen Testfilm.
     static var sampleSegments: MediaSegments? {
         guard playsEpisodes else { return nil }
@@ -119,6 +136,7 @@ enum TestHooks {
     static let autoSkip = false
     static let sampleSegments: MediaSegments? = nil
     static let episodeStreams: [SourcedStream]? = nil
+    static let discFilm = false
     #endif
 }
 #endif

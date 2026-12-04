@@ -62,6 +62,11 @@ public struct SessionStore: Sendable {
 
     public func saveTMDBKey(_ key: String?) { save(key, account: "tmdb") }
 
+    /// Eigener fanart.tv-Schlüssel für eingescannte Disc-Bilder, optional.
+    public func loadFanartKey() -> String? { load(String.self, account: "fanart") }
+
+    public func saveFanartKey(_ key: String?) { save(key, account: "fanart") }
+
     /// Kennung dieses Geräts für Jellyfin. Bleibt über Neustarts gleich.
     public var deviceID: String {
         let key = "frames.deviceID"

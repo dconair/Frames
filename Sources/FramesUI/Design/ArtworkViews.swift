@@ -90,8 +90,28 @@ struct TitleLogo: View {
     var maxHeight: CGFloat
     var alignment: Alignment = .leading
     var fontSize: CGFloat = 96
+    /// Das Bild hinter dem Logo und der Bereich darin, in dem das Logo steht (Anteile 0…1). Daran misst „Auto“.
+    var backdrop: URL? = nil
+    var region: CGRect = CGRect(x: 0.2, y: 0.3, width: 0.5, height: 0.25)
+    @Environment(AppModel.self) private var model
     @State private var index = 0
     @State private var gaveUp = false
+    @State private var measured: LogoTreatment?
+
+    /// Was für dieses Logo gilt: die feste Variante aus den Einstellungen oder das Ergebnis der Messung.
+    private var treatment: LogoTreatment {
+        let settings = model.settings
+        guard settings.logoStyle == .automatic else {
+            return LogoTreatment.preset(settings.logoStyle, strength: settings.logoStrength)
+        }
+        return measured ?? LogoTreatment()
+    }
+
+    private var measureKey: String {
+        let settings = model.settings
+        let logo = (gaveUp || urls.isEmpty) ? "text" : urls[min(index, urls.count - 1)].absoluteString
+        return "\(logo)|\(backdrop?.absoluteString ?? "-")|\(settings.logoStyle.rawValue)|\(settings.logoStrength.rawValue)|\(settings.logoTintDark)"
+    }
 
     var body: some View {
         Group {
@@ -102,8 +122,10 @@ struct TitleLogo: View {
                 AsyncImage(url: url, transaction: Transaction(animation: Signal.Motion.appear)) { phase in
                     switch phase {
                     case .success(let image):
-                        image.resizable().aspectRatio(contentMode: .fit)
-                            .shadow(color: .black.opacity(0.55), radius: 18, y: 6)
+                        (treatment.tint ? image.renderingMode(.template) : image.renderingMode(.original))
+                            .resizable().aspectRatio(contentMode: .fit)
+                            .foregroundStyle(Color(white: 0.95))
+                            .modifier(LogoLook(treatment: treatment))
                             .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: alignment.unitPoint)))
                     case .failure:
                         Color.clear.task(id: url) {
@@ -123,10 +145,37 @@ struct TitleLogo: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
+        .accessibilityIdentifier("title-logo")
+        .accessibilityValue(treatmentDescription)
+        .animation(Signal.Motion.appear, value: treatment)
         .onChange(of: urls) { _, _ in
             index = 0
             gaveUp = false
         }
+        .task(id: measureKey) { await measure() }
+    }
+
+    /// Für die Simulator-Tests: welche Hilfe gerade gilt.
+    private var treatmentDescription: String {
+        let t = treatment
+        return "stil=\(model.settings.logoStyle.rawValue) richtung=\(t.darkAid ? "dunkel" : "hell") schleier=\(Int(t.scrim * 100)) "
+            + "kontur=\(Int(t.outline * 100)) platte=\(Int(t.plate * 100)) einfaerben=\(t.tint)"
+    }
+
+    /// Nur bei „Auto“: Logo und Grund messen. Der Titel in Schrift zählt als helles Logo.
+    private func measure() async {
+        let settings = model.settings
+        guard settings.logoStyle == .automatic else { return }
+        let logoY: Double?
+        if gaveUp || urls.isEmpty {
+            logoY = 0.82
+        } else {
+            logoY = await LogoAnalyzer.shared.logoLuminance(urls[min(index, urls.count - 1)])
+        }
+        guard let logoY, !Task.isCancelled else { return }
+        let measurement = await LogoAnalyzer.shared.measure(logoLuminance: logoY, backdrop: backdrop, region: region)
+        guard !Task.isCancelled else { return }
+        measured = measurement.automatic(strength: settings.logoStrength, tintDark: settings.logoTintDark)
     }
 
     private var fallback: some View {
@@ -137,7 +186,7 @@ struct TitleLogo: View {
             .multilineTextAlignment(alignment.horizontal == .center ? .center : .leading)
             .lineLimit(2)
             .minimumScaleFactor(0.5)
-            .shadow(color: .black.opacity(0.5), radius: 14, y: 4)
+            .modifier(LogoLook(treatment: treatment))
             .frame(maxWidth: maxWidth, alignment: alignment)
             .transition(.opacity)
     }

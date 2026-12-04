@@ -59,6 +59,8 @@ struct SettingsView: View {
                 }
                 TMDBKeyRow()
 
+                LogoDiscSettings()
+
                 SpotifySettings()
 
                 StartSettingsSection()
@@ -182,6 +184,168 @@ private struct TMDBKeyRow: View {
 
     private func save() {
         model.setTMDBKey(key)
+        key = ""
+    }
+}
+
+/// Titel-Logos und die Disc beim Pausieren, jedes Teil einzeln wählbar. Oben zeigt eine Vorschau, wie es aussieht.
+private struct LogoDiscSettings: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        @Bindable var model = model
+        SignalSectionHeader("Einstellungen // Logos und Disc")
+
+        LogoDiscPreview()
+
+        SettingRow("Titel-Logos", detail: "Hilfe für Logos auf hellen oder unruhigen Bildern. Auto misst Logo und Hintergrund") {
+            SignalSegments(LogoStyle.allCases.map { ($0, $0.label) }, selection: $model.settings.logoStyle)
+        }
+        SettingRow("Stärke", detail: "Wie deutlich Schatten, Kontur, Schleier oder Glas wirken") {
+            SignalSegments(LogoStrength.allCases.map { ($0, $0.label) }, selection: $model.settings.logoStrength)
+        }
+        SettingRow("Dunkle Logos aufhellen", detail: "Fast schwarze Logos auf dunklem Grund werden hell eingefärbt") {
+            SignalSegments([(true, "AN"), (false, "AUS")], selection: $model.settings.logoTintDark)
+        }
+        SettingRow("Disc beim Pausieren", detail: "Hülle oben rechts, Ruhebild nach einer Weile oder Disc in der Mitte") {
+            SignalSegments(PauseDiscStyle.allCases.map { ($0, $0.label) }, selection: $model.settings.pauseDisc)
+        }
+        if model.settings.pauseDisc != .off {
+            SettingRow("Aufdruck", detail: "Cover wie im Laden, silberne Datenseite oder der echte Scan von fanart.tv") {
+                SignalSegments(DiscPrint.allCases.map { ($0, $0.label) }, selection: $model.settings.discPrint)
+            }
+            SettingRow("Umdrehung", detail: "Eine Runde in \(model.settings.discSpeed.rawValue) Sekunden") {
+                SignalSegments(DiscSpeed.allCases.map { ($0, $0.label) }, selection: $model.settings.discSpeed)
+            }
+            SettingRow("Hülle", detail: "Nach Quelle: schwarz bei 4K, blau bei Blu-ray") {
+                SignalSegments(DiscCaseColor.allCases.map { ($0, $0.label) }, selection: $model.settings.discCaseColor)
+            }
+            if model.settings.pauseDisc == .screensaver {
+                SettingRow("Ruhebild nach", detail: "So lange bleibt die Bedienung in der Pause stehen") {
+                    SignalSegments(ScreensaverDelay.allCases.map { ($0, $0.label) }, selection: $model.settings.screensaverDelay)
+                }
+            }
+        }
+        SettingRow("Angaben von Wikidata", detail: "Freigabe, Studio, Musik und Kamera, ohne Schlüssel") {
+            SignalSegments([(true, "AN"), (false, "AUS")], selection: $model.settings.discWikidata)
+        }
+        FanartKeyRow()
+    }
+}
+
+/// Logo auf einem Szenenbild und Hülle mit Disc, beides mit den gewählten Einstellungen.
+private struct LogoDiscPreview: View {
+    @Environment(AppModel.self) private var model
+    @State private var label: DiscLabel?
+
+    private static let sample = DiscRequest(
+        metaId: "tt15239678", isSeries: false, title: "Dune: Part Two", year: "2024", runtime: "167 min",
+        cast: ["Timothée Chalamet", "Zendaya", "Rebecca Ferguson", "Javier Bardem"], directors: ["Denis Villeneuve"]
+    )
+    private static let backdrop = Metahub.url(.background, size: .medium, imdbID: "tt15239678")
+    private static let logo = Metahub.url(.logo, size: .medium, imdbID: "tt15239678")
+
+    var body: some View {
+        let settings = model.settings
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: Signal.pt(48)) {
+                scene
+                disc(settings)
+                Spacer(minLength: 0)
+            }
+            VStack(alignment: .leading, spacing: Signal.pt(28)) {
+                scene
+                disc(settings)
+            }
+        }
+        .padding(Signal.pt(26))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .signalPanel()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("logo-disc-vorschau")
+        .task { label = await model.discLabel(for: Self.sample) }
+    }
+
+    private var scene: some View {
+        ZStack {
+            Color.black
+            AsyncImage(url: Self.backdrop) { phase in
+                if case .success(let image) = phase { image.resizable().aspectRatio(contentMode: .fill) }
+            }
+            TitleLogo(
+                title: "Dune: Part Two", urls: [Self.logo], maxWidth: max(150, Signal.pt(340)), maxHeight: max(50, Signal.pt(110)),
+                alignment: .center, fontSize: 60, backdrop: Self.backdrop, region: CGRect(x: 0.2, y: 0.32, width: 0.6, height: 0.36)
+            )
+        }
+        .frame(width: max(260, Signal.pt(560)), height: max(146, Signal.pt(315)))
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+
+    @ViewBuilder
+    private func disc(_ settings: PlaybackSettings) -> some View {
+        let shown = label ?? Self.sample.base
+        VStack(alignment: .leading, spacing: Signal.pt(14)) {
+            if settings.pauseDisc == .off {
+                Text("DISC AUS")
+                    .font(.signalMono(18, .medium))
+                    .foregroundStyle(Signal.Palette.textMuted)
+            } else {
+                CaseWithDisc(
+                    label: shown,
+                    look: DiscLook(settings: settings, resolution: .uhd, dynamicRange: "HDR10"),
+                    caseWidth: max(110, Signal.pt(220)), spinning: true, period: settings.discSpeed.seconds, reach: 0.6
+                )
+            }
+            Text("ANGABEN · \(shown.sources.joined(separator: " · ").uppercased())")
+                .font(.signalMono(14))
+                .foregroundStyle(Signal.Palette.textMuted)
+        }
+    }
+}
+
+/// Eigener Schlüssel für fanart.tv: echte Disc-Scans für den Aufdruck „Echte Disc“.
+private struct FanartKeyRow: View {
+    @Environment(AppModel.self) private var model
+    @State private var key = ""
+
+    var body: some View {
+        SettingRow(
+            "Disc-Scans von fanart.tv",
+            detail: model.fanartKey == nil
+                ? "Optional · mit eigenem Schlüssel echte Disc-Aufdrucke, sonst das Cover"
+                : "Aktiv · Filme bekommen den Scan ihrer Blu-ray"
+        ) {
+            if model.fanartKey != nil {
+                Button("ENTFERNEN") { model.setFanartKey(nil) }
+                    .buttonStyle(SignalButtonStyle())
+            } else {
+                HStack(spacing: Signal.Control.spacing) {
+                    TextField("API-Schlüssel", text: $key)
+                        .font(.signalMono(18))
+                        .foregroundStyle(Signal.Palette.text)
+                        .autocorrectionDisabled()
+                        .onSubmit { save() }
+                        #if os(iOS)
+                        .textInputAutocapitalization(.never)
+                        #endif
+                        #if os(macOS)
+                        .textFieldStyle(.plain)
+                        #endif
+                        #if !os(tvOS)
+                        .padding(.horizontal, Signal.pt(26))
+                        .frame(minWidth: 200, maxWidth: 360, minHeight: Signal.Control.fieldHeight)
+                        .signalPanel()
+                        #endif
+                    Button("SICHERN") { save() }
+                        .buttonStyle(SignalButtonStyle(.primary))
+                        .disabled(key.trimmingCharacters(in: .whitespacesAndNewlines).count < 16)
+                }
+            }
+        }
+    }
+
+    private func save() {
+        model.setFanartKey(key)
         key = ""
     }
 }

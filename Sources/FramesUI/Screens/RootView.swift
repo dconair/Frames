@@ -42,6 +42,12 @@ public struct RootView: View {
                     NavigationStack {
                         PlayerView(route: PlayerRoute(url: video, headers: [:], item: TestHooks.playsEpisodes
                             ? Self.episodeTestItem
+                            : TestHooks.discFilm
+                            ? PlaybackItem(
+                                metaId: "tt15239678", type: "movie", name: "Dune: Part Two", poster: nil,
+                                videoId: "tt15239678", subtitle: "2024", runtimeMinutes: 167, year: 2024,
+                                cast: ["Timothée Chalamet", "Zendaya", "Rebecca Ferguson", "Javier Bardem"]
+                            )
                             : TestHooks.opensXRay
                             ? PlaybackItem(
                                 metaId: "tt0903747", type: "series", name: "Breaking Bad", poster: nil,
@@ -50,7 +56,9 @@ public struct RootView: View {
                             : PlaybackItem(
                                 metaId: "frames-test", type: "movie", name: "Testvideo", poster: nil,
                                 videoId: "frames-test", subtitle: nil
-                            )))
+                            ), origin: TestHooks.discFilm
+                                ? StreamOrigin(addonName: "Test", bingeGroup: nil, resolution: .uhd, service: nil)
+                                : nil))
                     }
                 } else {
                     MainView()
