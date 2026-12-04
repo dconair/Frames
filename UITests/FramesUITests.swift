@@ -989,7 +989,11 @@ final class FramesUITests: XCTestCase {
         // Die Bedienung blendet sich von selbst aus: getippt wird auf die Stelle der Taste, nicht auf die Taste,
         // damit ein Verschwinden zwischen Suchen und Tippen den Test nicht abbricht.
         let status = app.descendants(matching: .any)["player-status"]
-        for _ in 0..<5 where !status.label.contains("spielt=false") {
+        // Erst wenn der Film wirklich läuft: beim Laden steht dort ebenfalls „spielt=false“.
+        for _ in 0..<20 where !status.label.contains("spielt=true") {
+            usleep(500_000)
+        }
+        for _ in 0..<8 where !status.label.contains("spielt=false") {
             let pause = app.buttons["PAUSE"].firstMatch
             if pause.exists, pause.isHittable {
                 // Blendet sich die Bedienung genau jetzt aus, scheitert das Lesen der Stelle. Das ist kein Fehler
