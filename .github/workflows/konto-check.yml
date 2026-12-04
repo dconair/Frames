@@ -19,6 +19,10 @@ on:
       - "Sources/frames-check/**"
       - ".github/workflows/konto-check.yml"
 
+# Das Repo ist öffentlich: der Token der Abläufe darf nur lesen.
+permissions:
+  contents: read
+
 jobs:
   check:
     name: Anbindung gegen die echten Server

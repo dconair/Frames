@@ -10,6 +10,10 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Das Repo ist öffentlich: der Token der Abläufe darf nur lesen.
+permissions:
+  contents: read
+
 jobs:
   core:
     name: FramesCore testen
@@ -48,4 +52,8 @@ jobs:
           -scheme Frames
           -destination "${{ matrix.destination }}"
           -skipPackagePluginValidation
+          -derivedDataPath build
           CODE_SIGNING_ALLOWED=NO
+      - name: Mac-App prüfen (Frameworks und Icon im Paket)
+        if: matrix.name == 'macOS'
+        run: scripts/pruefe-mac-app.sh build/Build/Products/Debug/Frames.app

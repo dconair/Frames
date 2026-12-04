@@ -5,6 +5,15 @@ name: Simulator-Tests
 on:
   pull_request:
   workflow_dispatch:
+    inputs:
+      vorschau_mit_konto:
+        description: "Rundgang mit dem echten Konto aufnehmen (das Video ist einen Tag lang für alle angemeldeten GitHub-Nutzer abrufbar)"
+        type: boolean
+        default: false
+
+# Das Repo ist öffentlich: der Token der Abläufe darf nur lesen.
+permissions:
+  contents: read
 
 concurrency:
   group: simulator-${{ github.ref }}
@@ -14,7 +23,7 @@ jobs:
   ui:
     name: App bedienen (${{ matrix.name }})
     runs-on: xcode-27
-    timeout-minutes: 60
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -63,11 +72,280 @@ jobs:
             -scheme Frames \
             -destination "id=$UDID" \
             -resultBundlePath ergebnis.xcresult \
+            -skip-testing:FramesUITests/FramesUITests/testFarbschemata \
+            -skip-testing:FramesUITests/FramesUITests/testFarbschemaWaehlen \
+            -skip-testing:FramesUITests/FramesUITests/testOverhaul \
+            -skip-testing:FramesUITests/FramesUITests/testSkipAnsehen \
+            -skip-testing:FramesUITests/FramesUITests/testDisc \
+            -skip-testing:FramesUITests/FramesUITests/testLogos \
+            -skip-testing:FramesUITests/FramesUITests/testLogoDiscEinstellungen \
+            -skip-testing:FramesUITests/FramesUITests/testDiscTitel \
+            -skip-testing:FramesUITests/FramesUITests/testBewegung \
             -skipPackagePluginValidation 2>&1 \
             | tee xcodebuild.log \
             | grep -E "FRAMES-UI|error:|Test Case|Test Suite|TEST (SUCCEEDED|FAILED)|Executed|BUILD FAILED|Testing failed" || true
           grep -q "TEST SUCCEEDED" xcodebuild.log
+      - name: Start-Animationen aufnehmen
+        if: always()
+        run: |
+          mkdir -p start
+          xcrun simctl io "$UDID" recordVideo --codec h264 --force "start/start-animationen-${{ matrix.platform }}.mp4" &
+          AUFNAHME=$!
+          sleep 3
+          xcodebuild test \
+            -project Frames.xcodeproj \
+            -scheme Frames \
+            -destination "id=$UDID" \
+            -resultBundlePath start.xcresult \
+            -only-testing:FramesUITests/FramesUITests/testStartanimationen \
+            -only-testing:FramesUITests/FramesUITests/testStartEinstellungen \
+            -skipPackagePluginValidation 2>&1 \
+            | grep -E "FRAMES-UI|error:|Test Case|TEST (SUCCEEDED|FAILED)" || true
+          kill -INT $AUFNAHME
+          wait $AUFNAHME || true
+          xcrun xcresulttool export attachments --path start.xcresult --output-path start/bilder || true
+          ls -la start
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: start-${{ matrix.platform }}
+          path: start
+          if-no-files-found: ignore
+      # Läuft mit einer festen Beispielliste, zeigt also nichts aus dem Konto.
+      - name: Sortieren und Filtern aufnehmen
+        run: |
+          mkdir -p filter
+          xcrun simctl io "$UDID" recordVideo --codec h264 --force "filter/filter-${{ matrix.platform }}.mp4" &
+          AUFNAHME=$!
+          sleep 3
+          xcodebuild test \
+            -project Frames.xcodeproj \
+            -scheme Frames \
+            -destination "id=$UDID" \
+            -only-testing:FramesUITests/FramesUITests/testQuellenSortierenUndFiltern \
+            -skipPackagePluginValidation 2>&1 \
+            | grep -E "FRAMES-UI|error:|Test Case|TEST (SUCCEEDED|FAILED)" || true
+          kill -INT $AUFNAHME
+          wait $AUFNAHME || true
+          ls -la filter
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: filter-${{ matrix.platform }}
+          path: filter
+          if-no-files-found: ignore
+      # Läuft mit dem freien Testvideo als Folge einer bekannten Serie, zeigt also nichts aus dem Konto.
+      - name: X-Ray aufnehmen
+        # Braucht kein Konto und läuft deshalb auch, wenn ein Test mit Konto vorher gescheitert ist.
+        if: success() || failure()
+        run: |
+          mkdir -p xray
+          xcrun simctl io "$UDID" recordVideo --codec h264 --force "xray/xray-${{ matrix.platform }}.mp4" &
+          AUFNAHME=$!
+          sleep 3
+          xcodebuild test \
+            -project Frames.xcodeproj \
+            -scheme Frames \
+            -destination "id=$UDID" \
+            -only-testing:FramesUITests/FramesUITests/testXRay \
+            -resultBundlePath xray.xcresult \
+            -skipPackagePluginValidation 2>&1 \
+            | grep -E "FRAMES-UI|error:|Test Case|TEST (SUCCEEDED|FAILED)" || true
+          kill -INT $AUFNAHME
+          wait $AUFNAHME || true
+          xcrun xcresulttool export attachments --path xray.xcresult --output-path xray/bilder || true
+          ls -la xray xray/bilder || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xray-${{ matrix.platform }}
+          path: xray
+          if-no-files-found: ignore
+      # Läuft mit der festen Beispielliste, zeigt also nichts aus dem Konto.
+      - name: Farbschemata aufnehmen
+        if: success() || failure()
+        run: |
+          mkdir -p farben
+          xcrun simctl io "$UDID" recordVideo --codec h264 --force "farben/farbschemata-${{ matrix.platform }}.mp4" &
+          AUFNAHME=$!
+          sleep 3
+          xcodebuild test \
+            -project Frames.xcodeproj \
+            -scheme Frames \
+            -destination "id=$UDID" \
+            -only-testing:FramesUITests/FramesUITests/testFarbschemaWaehlen \
+            -only-testing:FramesUITests/FramesUITests/testFarbschemata \
+            -resultBundlePath farben.xcresult \
+            -skipPackagePluginValidation 2>&1 \
+            | grep -E "FRAMES-UI|error:|Test Case|TEST (SUCCEEDED|FAILED)" || true
+          kill -INT $AUFNAHME
+          wait $AUFNAHME || true
+          xcrun xcresulttool export attachments --path farben.xcresult --output-path farben/bilder || true
+          python3 - <<'PY'
+          import json, os
+          try:
+              manifest = json.load(open("farben/bilder/manifest.json"))
+          except Exception:
+              raise SystemExit(0)
+          for test in manifest:
+              for item in test.get("attachments", []):
+                  source = os.path.join("farben/bilder", item.get("exportedFileName", ""))
+                  name = item.get("suggestedHumanReadableName") or ""
+                  if os.path.isfile(source) and name:
+                      safe = "".join("-" if c in '/"`:<>|*?\r\n' else c for c in name)
+                      os.replace(source, os.path.join("farben/bilder", safe))
+          PY
+          ls -la farben farben/bilder || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: farben-${{ matrix.platform }}
+          path: farben
+          if-no-files-found: ignore
+      - name: Folgen aufnehmen
+        if: success() || failure()
+        run: |
+          mkdir -p folgen
+          xcrun simctl io "$UDID" recordVideo --codec h264 --force "folgen/folgen-${{ matrix.platform }}.mp4" &
+          AUFNAHME=$!
+          sleep 3
+          xcodebuild test \
+            -project Frames.xcodeproj \
+            -scheme Frames \
+            -destination "id=$UDID" \
+            -only-testing:FramesUITests/FramesUITests/testFolgen \
+            -only-testing:FramesUITests/FramesUITests/testFolgenAutomatisch \
+            -resultBundlePath folgen.xcresult \
+            -skipPackagePluginValidation 2>&1 \
+            | grep -E "FRAMES-UI|error:|Test Case|TEST (SUCCEEDED|FAILED)" || true
+          kill -INT $AUFNAHME
+          wait $AUFNAHME || true
+          xcrun xcresulttool export attachments --path folgen.xcresult --output-path folgen/bilder || true
+          ls -la folgen folgen/bilder || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: folgen-${{ matrix.platform }}
+          path: folgen
+          if-no-files-found: ignore
+      # Breite Kacheln, Detailseite und Jellyfin-Reihen mit festen Beispieldaten, dazu „Ansehen“ beim Überspringen.
+      # Jellyfin beantwortet ein Testdienst in der App, es erscheint also kein echter Server.
+      - name: Overhaul aufnehmen
+        if: success() || failure()
+        run: |
+          mkdir -p overhaul
+          for test in testOverhaul testSkipAnsehen; do
+            xcrun simctl io "$UDID" recordVideo --codec h264 --force "overhaul/$test-${{ matrix.platform }}.mp4" &
+            AUFNAHME=$!
+            sleep 3
+            xcodebuild test \
+              -project Frames.xcodeproj \
+              -scheme Frames \
+              -destination "id=$UDID" \
+              -only-testing:FramesUITests/FramesUITests/$test \
+              -resultBundlePath overhaul-$test.xcresult \
+              -skipPackagePluginValidation 2>&1 \
+              | grep -E "FRAMES-UI|error:|Test Case|TEST (SUCCEEDED|FAILED)" || true
+            kill -INT $AUFNAHME
+            wait $AUFNAHME || true
+            xcrun xcresulttool export attachments --path overhaul-$test.xcresult --output-path overhaul/bilder-$test || true
+          done
+          python3 - <<'PY'
+          import glob, json, os
+          for folder in glob.glob("overhaul/bilder-*"):
+              try:
+                  manifest = json.load(open(os.path.join(folder, "manifest.json")))
+              except Exception:
+                  continue
+              for test in manifest:
+                  for item in test.get("attachments", []):
+                      source = os.path.join(folder, item.get("exportedFileName", ""))
+                      name = item.get("suggestedHumanReadableName") or ""
+                      if os.path.isfile(source) and name:
+                          safe = "".join("-" if c in '/"`:<>|*?\r\n' else c for c in name)
+                          os.replace(source, os.path.join(folder, safe))
+          PY
+          ls -la overhaul overhaul/* || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: overhaul-${{ matrix.platform }}
+          path: overhaul
+          if-no-files-found: ignore
+      # Disc beim Pausieren mit dem Testvideo als „Dune: Part Two“, Logo-Varianten auf Beispieltiteln, dazu die Einstellungen.
+      # Ohne Schlüssel für TMDB und fanart.tv: die Angaben kommen vom Addon, von Metahub und Wikidata.
+      - name: Logos und Disc aufnehmen
+        if: success() || failure()
+        run: |
+          mkdir -p logos-disc
+          for test in testDisc testDiscTitel testLogos testLogoDiscEinstellungen; do
+            xcrun simctl io "$UDID" recordVideo --codec h264 --force "logos-disc/$test-${{ matrix.platform }}.mp4" &
+            AUFNAHME=$!
+            sleep 3
+            xcodebuild test \
+              -project Frames.xcodeproj \
+              -scheme Frames \
+              -destination "id=$UDID" \
+              -only-testing:FramesUITests/FramesUITests/$test \
+              -resultBundlePath logos-disc-$test.xcresult \
+              -skipPackagePluginValidation 2>&1 \
+              | grep -E "FRAMES-UI|error:|Test Case|TEST (SUCCEEDED|FAILED)" || true
+            kill -INT $AUFNAHME
+            wait $AUFNAHME || true
+            xcrun xcresulttool export attachments --path logos-disc-$test.xcresult --output-path logos-disc/bilder-$test || true
+          done
+          python3 - <<'PY'
+          import glob, json, os
+          for folder in glob.glob("logos-disc/bilder-*"):
+              try:
+                  manifest = json.load(open(os.path.join(folder, "manifest.json")))
+              except Exception:
+                  continue
+              for test in manifest:
+                  for item in test.get("attachments", []):
+                      source = os.path.join(folder, item.get("exportedFileName", ""))
+                      name = item.get("suggestedHumanReadableName") or ""
+                      if os.path.isfile(source) and name:
+                          safe = "".join("-" if c in '/"`:<>|*?\r\n' else c for c in name)
+                          os.replace(source, os.path.join(folder, safe))
+          PY
+          ls -la logos-disc logos-disc/* || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: logos-disc-${{ matrix.platform }}
+          path: logos-disc
+          if-no-files-found: ignore
+      # Stremio-Konto, Real-Debrid und Webtor beantwortet ein Testdienst in der App, es erscheint also kein echtes Konto.
+      - name: Einrichtung aufnehmen
+        if: success() || failure()
+        run: |
+          mkdir -p einrichtung
+          xcrun simctl io "$UDID" recordVideo --codec h264 --force "einrichtung/einrichtung-${{ matrix.platform }}.mp4" &
+          AUFNAHME=$!
+          sleep 3
+          xcodebuild test \
+            -project Frames.xcodeproj \
+            -scheme Frames \
+            -destination "id=$UDID" \
+            -only-testing:FramesUITests/FramesUITests/testEinrichtung \
+            -resultBundlePath einrichtung.xcresult \
+            -skipPackagePluginValidation 2>&1 \
+            | grep -E "FRAMES-UI|error:|Test Case|TEST (SUCCEEDED|FAILED)" || true
+          kill -INT $AUFNAHME
+          wait $AUFNAHME || true
+          xcrun xcresulttool export attachments --path einrichtung.xcresult --output-path einrichtung/bilder || true
+          ls -la einrichtung einrichtung/bilder || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: einrichtung-${{ matrix.platform }}
+          path: einrichtung
+          if-no-files-found: ignore
+      # Zeigt das echte Konto und spielt einen echten Stream ab. Artefakte eines öffentlichen Repos kann jeder
+      # angemeldete GitHub-Nutzer laden, deshalb läuft das nur auf ausdrücklichen Wunsch, nie bei Pull Requests.
       - name: Vorschau mit dem Konto aufnehmen
+        if: github.event_name == 'workflow_dispatch' && inputs.vorschau_mit_konto
         env:
           TEST_RUNNER_FRAMES_EMAIL: ${{ secrets.FRAMES_EMAIL }}
           TEST_RUNNER_FRAMES_PASSWORD: ${{ secrets.FRAMES_PASSWORD }}
@@ -90,7 +368,7 @@ jobs:
           ls -la vorschau
       # Die Aufnahme zeigt das eigene Konto, deshalb bleibt sie nur einen Tag liegen.
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.vorschau_mit_konto
         with:
           name: vorschau-${{ matrix.platform }}
           path: vorschau
@@ -111,7 +389,9 @@ jobs:
                   source = os.path.join("bilder", item.get("exportedFileName", ""))
                   name = item.get("suggestedHumanReadableName") or ""
                   if os.path.isfile(source) and name:
-                      os.replace(source, os.path.join("bilder", name.replace("/", "-")))
+                      # Namen mit Anführungszeichen und Ähnlichem nimmt der Upload nicht an.
+                      safe = "".join("-" if c in '/"`:<>|*?\r\n' else c for c in name)
+                      os.replace(source, os.path.join("bilder", safe))
           PY
           ls -la bilder
       - uses: actions/upload-artifact@v4
@@ -119,4 +399,60 @@ jobs:
         with:
           name: bilder-${{ matrix.platform }}
           path: bilder
+          if-no-files-found: ignore
+
+  # Hülle und Disc auf dem iPad, hochkant und quer. Nur die Aufnahmen zu Logos und Disc, damit der Lauf kurz bleibt.
+  ipad:
+    name: Logos und Disc (iPad)
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: xcodegen generate
+      - name: Simulator wählen
+        run: |
+          pick() {
+            xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          found = [d for key in sorted(devices, reverse=True) if ".iOS-" in key
+                   for d in devices[key] if d["name"].startswith("iPad")]
+          # Ein gewöhnliches iPad vorziehen, kein Pro.
+          found.sort(key=lambda d: 1 if " Pro" in d["name"] else 0)
+          print(found[0]["udid"] if found else "")'
+          }
+          UDID=$(pick)
+          if [ -z "$UDID" ]; then
+            xcodebuild -downloadPlatform iOS
+            UDID=$(pick)
+          fi
+          test -n "$UDID"
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$UDID" || true
+      - name: Logos und Disc aufnehmen
+        run: |
+          mkdir -p logos-disc
+          for test in testDisc testDiscTitel testLogos testLogoDiscEinstellungen; do
+            xcrun simctl io "$UDID" recordVideo --codec h264 --force "logos-disc/$test-iPad.mp4" &
+            AUFNAHME=$!
+            sleep 3
+            xcodebuild test \
+              -project Frames.xcodeproj \
+              -scheme Frames \
+              -destination "id=$UDID" \
+              -only-testing:FramesUITests/FramesUITests/$test \
+              -resultBundlePath logos-disc-$test.xcresult \
+              -skipPackagePluginValidation 2>&1 \
+              | grep -E "FRAMES-UI|error:|Test Case|TEST (SUCCEEDED|FAILED)" || true
+            kill -INT $AUFNAHME
+            wait $AUFNAHME || true
+            xcrun xcresulttool export attachments --path logos-disc-$test.xcresult --output-path logos-disc/bilder-$test || true
+          done
+          ls -la logos-disc logos-disc/* || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: logos-disc-iPad
+          path: logos-disc
           if-no-files-found: ignore

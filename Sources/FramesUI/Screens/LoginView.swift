@@ -5,8 +5,8 @@ import FramesCore
 /// Anmeldung mit dem Stremio-Konto. Danach lädt Frames die dort installierten Addons.
 struct LoginView: View {
     @Environment(AppModel.self) private var model
-    @State private var email = ""
-    @State private var password = ""
+    @State private var email = TestHooks.demoEmail
+    @State private var password = TestHooks.demoPassword
     @FocusState private var focus: Field?
 
     private enum Field {
@@ -20,14 +20,14 @@ struct LoginView: View {
                     .padding(.bottom, Signal.pt(24))
 
                 VStack(alignment: .leading, spacing: Signal.pt(10)) {
-                    SignalEyebrow("Schritt 01 // Anmeldung")
+                    SignalEyebrow(SetupStep.eyebrow(1))
                     Text("Mit Stremio anmelden")
                         .font(.signal(72, .bold))
                         .tracking(-0.05 * Signal.text(72))
                         .foregroundStyle(Signal.Palette.text)
                         .minimumScaleFactor(0.5)
                         .lineLimit(2)
-                    Text("Frames lädt die Addons und die Bibliothek aus deinem Konto. Mehr ist nicht einzurichten.")
+                    Text("Frames lädt die Addons und die Bibliothek aus deinem Konto. Danach verbindest du Real-Debrid und Webtor für Torrents und prüfst alles mit einem Test.")
                         .font(.signal(24))
                         .foregroundStyle(Signal.Palette.textSoft)
                 }
@@ -93,7 +93,7 @@ struct LoginView: View {
             #endif
             #if !os(tvOS)
             .padding(.horizontal, Signal.pt(26))
-            .frame(minHeight: max(48, Signal.pt(72)))
+            .frame(minHeight: Signal.Control.fieldHeight)
             .signalPanel()
             #endif
     }

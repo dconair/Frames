@@ -1,0 +1,105 @@
+name: Bewegung
+
+# Nimmt Übergänge und Animationen im iPhone- und im Apple-TV-Simulator auf: einmal mit dem Stand von main
+# („vorher“) und einmal mit dem Stand des Branches („nachher“). Der Test selbst ist in beiden Läufen derselbe.
+# Läuft mit festen Beispielquellen und ohne Konto.
+on:
+  pull_request:
+    paths:
+      - "Sources/FramesUI/**"
+      - "UITests/**"
+      - ".github/workflows/bewegung.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: bewegung-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  aufnahme:
+    name: ${{ matrix.name }} (${{ matrix.stand }})
+    runs-on: xcode-27
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        stand: [vorher, nachher]
+        name: [iPhone, Apple TV]
+        include:
+          - name: iPhone
+            runtime: ".iOS-"
+            device: iPhone
+            platform: iOS
+          - name: Apple TV
+            runtime: ".tvOS-"
+            device: Apple TV
+            platform: tvOS
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Stand von main für „vorher“
+        if: matrix.stand == 'vorher'
+        run: |
+          # Nur der App-Code kommt von main. Test und Projektdatei bleiben, damit beide Läufe dasselbe tun.
+          git fetch origin main
+          rm -rf Sources App TopShelf
+          git checkout origin/main -- Sources App TopShelf
+          git status --short | head -40
+      - run: brew install xcodegen
+      - run: xcodegen generate
+      - name: Simulator wählen
+        run: |
+          pick() {
+            xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          runtime, device = sys.argv[1], sys.argv[2]
+          devices = json.load(sys.stdin)["devices"]
+          found = [d for key in sorted(devices, reverse=True) if runtime in key
+                   for d in devices[key] if device in d["name"]]
+          found.sort(key=lambda d: 0 if d["name"].endswith(" Pro") or "4K" in d["name"] else 1)
+          print(found[0]["udid"] if found else "")' "${{ matrix.runtime }}" "${{ matrix.device }}"
+          }
+          UDID=$(pick)
+          if [ -z "$UDID" ]; then
+            xcodebuild -downloadPlatform "${{ matrix.platform }}"
+            UDID=$(pick)
+          fi
+          test -n "$UDID"
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$UDID" || true
+      - name: Bauen
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing \
+            -project Frames.xcodeproj \
+            -scheme Frames \
+            -destination "id=$UDID" \
+            -derivedDataPath build \
+            -skipPackagePluginValidation 2>&1 \
+            | grep -E "error:|warning: .*FramesUI|BUILD (SUCCEEDED|FAILED)" || true
+          test -d build/Build/Products
+      - name: Aufnehmen
+        run: |
+          mkdir -p bewegung
+          # Einmal ohne Aufnahme, damit Bilder und Kataloge im Zwischenspeicher liegen wie bei normaler Nutzung.
+          xcodebuild test-without-building \
+            -project Frames.xcodeproj -scheme Frames -destination "id=$UDID" -derivedDataPath build \
+            -only-testing:FramesUITests/FramesUITests/testBewegung 2>&1 \
+            | grep -E "FRAMES-UI|error:|TEST (SUCCEEDED|FAILED)" || true
+          xcrun simctl io "$UDID" recordVideo --codec h264 --force "bewegung/bewegung-${{ matrix.platform }}-${{ matrix.stand }}.mp4" &
+          AUFNAHME=$!
+          sleep 3
+          xcodebuild test-without-building \
+            -project Frames.xcodeproj -scheme Frames -destination "id=$UDID" -derivedDataPath build \
+            -only-testing:FramesUITests/FramesUITests/testBewegung 2>&1 \
+            | grep -E "FRAMES-UI|error:|TEST (SUCCEEDED|FAILED)" || true
+          kill -INT $AUFNAHME
+          wait $AUFNAHME || true
+          ls -la bewegung
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bewegung-${{ matrix.platform }}-${{ matrix.stand }}
+          path: bewegung
+          if-no-files-found: ignore

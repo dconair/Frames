@@ -76,15 +76,25 @@ extension View {
     }
 
     /// Fokusrahmen in Limette mit Lichtschein.
+    /// Der Lichtschein wird nur für die fokussierte Kachel gezeichnet. Ein Schatten an jeder Kachel kostet
+    /// beim Scrollen durch lange Reihen je einen eigenen Zeichendurchgang, auch wenn er unsichtbar ist.
     public func signalFocusRing(_ focused: Bool, radius: CGFloat = 8, inset: CGFloat = 6) -> some View {
         self
+            .background {
+                if focused {
+                    RoundedRectangle(cornerRadius: radius + inset, style: .continuous)
+                        .fill(Signal.Palette.lime.opacity(0.45 * Signal.Palette.glow))
+                        .padding(-inset)
+                        .blur(radius: 18)
+                        .transition(.opacity)
+                }
+            }
             .overlay {
                 RoundedRectangle(cornerRadius: radius + inset, style: .continuous)
                     .stroke(Signal.Palette.lime, lineWidth: 3)
                     .padding(-inset)
                     .opacity(focused ? 1 : 0)
             }
-            .shadow(color: Signal.Palette.lime.opacity(focused ? 0.45 : 0), radius: focused ? 24 : 0)
     }
 }
 
@@ -105,6 +115,22 @@ public struct SignalEyebrow: View {
             .font(.signalMono(17, .medium))
             .tracking(1)
             .foregroundStyle(color)
+    }
+}
+
+/// Überschrift eines Abschnitts innerhalb einer Seite, etwa „Einstellungen // Konto“.
+/// Hält überall denselben Abstand zum Abschnitt davor und zur ersten Zeile.
+public struct SignalSectionHeader: View {
+    private let text: String
+
+    public init(_ text: String) {
+        self.text = text
+    }
+
+    public var body: some View {
+        SignalEyebrow(text)
+            .padding(.top, Signal.pt(40))
+            .padding(.bottom, Signal.pt(8))
     }
 }
 
@@ -173,6 +199,120 @@ public struct SignalBadge: View {
 
 // MARK: Tasten
 
+/// Das gemeinsame Gesicht aller Tasten: normale Tasten, Segmente, Chips und Countdown-Tasten.
+/// Höhe, Rundung, Rahmen, Fokus und Bewegung kommen von hier, damit sie überall gleich sind.
+struct SignalControlFace: View {
+    enum Size {
+        /// Tasten und Segmente.
+        case regular
+        /// Chips für Sortierung und Filter.
+        case compact
+    }
+
+    let configuration: ButtonStyleConfiguration
+    var size: Size = .regular
+    /// In Signalfarbe gefüllt: die Haupttaste oder das gewählte Segment.
+    var isFilled: Bool = false
+    /// Füllt die Taste von links nach rechts, etwa beim Countdown. `nil` heißt ohne Countdown.
+    var progress: Double?
+    var minWidth: CGFloat?
+    /// Gewählte Segmente teilen sich eine Füllung, die beim Wechsel hinübergleitet.
+    var selection: Namespace.ID?
+
+    @Environment(\.isFocused) private var isFocused
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var isHovered = false
+
+    private var look: SignalButtonLook { SignalAppearance.shared.buttonLook }
+
+    private var radius: CGFloat {
+        // Größer als die halbe Höhe ergibt runde Enden, SwiftUI kappt den Radius dort.
+        if look == .kapsel { return 100 }
+        return size == .regular ? Signal.Control.radius : Signal.Control.compactRadius
+    }
+
+    private var borderColor: Color {
+        look == .kapsel ? Signal.Palette.text.opacity(0.14) : Signal.Palette.border
+    }
+
+    var body: some View {
+        let active = isFocused || isHovered
+        // Eine Taste mit Rahmen leuchtet beim Drücken kurz in Signalfarbe auf.
+        let lit = isFilled || progress != nil || configuration.isPressed
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        configuration.label
+            .font(.signalMono(size == .regular ? 18 : 16, isFilled || progress != nil ? .bold : .medium))
+            .foregroundStyle(lit ? Signal.Palette.onAccent : Signal.Palette.text)
+            .modifier(CompactLabel(isCompact: size == .compact))
+            .padding(.horizontal, size == .regular ? Signal.Control.paddingH : Signal.Control.compactPaddingH)
+            .frame(minWidth: minWidth, minHeight: size == .regular ? Signal.Control.height : Signal.Control.compactHeight)
+            .background { fill(shape, lit: lit, active: active) }
+            .overlay { shape.strokeBorder(lit ? Color.clear : borderColor, lineWidth: 1) }
+            // Die Kapsel trägt oben eine feine Lichtkante und leuchtet gefüllt nach unten aus.
+            .overlay {
+                if look == .kapsel, lit {
+                    shape.strokeBorder(
+                        LinearGradient(colors: [Color.white.opacity(0.45), .clear], startPoint: .top, endPoint: .center),
+                        lineWidth: 1
+                    )
+                }
+            }
+            .shadow(color: Signal.Palette.lime.opacity(look == .kapsel && lit ? 0.35 * Signal.Palette.glow : 0), radius: 14, y: 4)
+            .contentShape(shape)
+            .signalFocusRing(active, radius: radius, inset: 4)
+            .scaleEffect(scale(active: active))
+            .opacity(isEnabled ? 1 : 0.4)
+            .animation(Signal.Motion.press, value: configuration.isPressed)
+            .animation(Signal.Motion.focus, value: active)
+            .animation(Signal.Motion.select, value: isFilled)
+            .trackHover($isHovered)
+    }
+
+    private func scale(active: Bool) -> CGFloat {
+        // Die Kapsel hebt sich beim Fokus zusätzlich etwas an.
+        let base: CGFloat = look == .kapsel && active ? 1.04 : 1
+        return configuration.isPressed ? base * Signal.Motion.pressScale : base
+    }
+
+    @ViewBuilder
+    private func fill(_ shape: RoundedRectangle, lit: Bool, active: Bool) -> some View {
+        if let progress {
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    shape.fill(Signal.Palette.lime.opacity(0.55))
+                    Rectangle()
+                        .fill(Signal.Palette.limeFill)
+                        .frame(width: proxy.size.width * min(1, max(0, progress)))
+                }
+                .clipShape(shape)
+            }
+        } else if isFilled, let selection {
+            shape.fill(Signal.Palette.limeFill)
+                .matchedGeometryEffect(id: "auswahl", in: selection)
+        } else if lit {
+            shape.fill(Signal.Palette.limeFill)
+        } else if look == .kapsel {
+            shape.fill(Signal.Palette.text.opacity(active ? 0.16 : 0.07))
+        } else {
+            shape.fill(active ? Signal.Palette.panelActive : Color.clear)
+        }
+    }
+
+    /// Chips stehen immer in einer Zeile und so breit wie ihr Text.
+    private struct CompactLabel: ViewModifier {
+        let isCompact: Bool
+
+        @ViewBuilder
+        func body(content: Content) -> some View {
+            if isCompact {
+                content.lineLimit(1).fixedSize()
+            } else {
+                content
+            }
+        }
+    }
+}
+
 /// Taste im Signal-Stil. `primary` ist die gefüllte Limetten-Taste, `secondary` die mit Rahmen.
 public struct SignalButtonStyle: ButtonStyle {
     public enum Kind {
@@ -186,44 +326,25 @@ public struct SignalButtonStyle: ButtonStyle {
     }
 
     public func makeBody(configuration: Configuration) -> some View {
-        Face(kind: kind, configuration: configuration)
+        SignalControlFace(configuration: configuration, isFilled: kind == .primary)
+    }
+}
+
+/// Primärtaste, die sich während eines Countdowns von links nach rechts füllt.
+public struct CountdownButtonStyle: ButtonStyle {
+    private let progress: Double
+
+    public init(progress: Double) {
+        self.progress = progress
     }
 
-    private struct Face: View {
-        let kind: Kind
-        let configuration: Configuration
-        @Environment(\.isFocused) private var isFocused
-        @Environment(\.isEnabled) private var isEnabled
-        @State private var isHovered = false
-
-        var body: some View {
-            let active = isFocused || isHovered
-            let filled = kind == .primary || configuration.isPressed
-            let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
-            configuration.label
-                .font(.signalMono(18, kind == .primary ? .bold : .medium))
-                .foregroundStyle(filled ? Signal.Palette.background : Signal.Palette.text)
-                .padding(.horizontal, Signal.pt(26))
-                .frame(minHeight: max(40, Signal.pt(60)))
-                .background {
-                    if filled {
-                        shape.fill(Signal.Palette.limeFill)
-                    } else {
-                        shape.fill(active ? Signal.Palette.panelActive : Color.clear)
-                    }
-                }
-                .overlay { shape.stroke(filled ? Color.clear : Signal.Palette.border, lineWidth: 1) }
-                .signalFocusRing(active, radius: 8, inset: 4)
-                .scaleEffect(configuration.isPressed ? 0.96 : 1)
-                .opacity(isEnabled ? 1 : 0.4)
-                .animation(Signal.Motion.press, value: configuration.isPressed)
-                .animation(Signal.Motion.focus, value: active)
-                .trackHover($isHovered)
-        }
+    public func makeBody(configuration: Configuration) -> some View {
+        SignalControlFace(configuration: configuration, progress: progress)
     }
 }
 
 /// Für Kacheln und Listenzeilen: Fokus zeigt Rahmen und Lichtschein, Kacheln wachsen zusätzlich.
+/// Beim Drücken geben sie kurz nach und federn zurück.
 public struct SignalCardButtonStyle: ButtonStyle {
     private let radius: CGFloat
     private let grows: Bool
@@ -242,16 +363,39 @@ public struct SignalCardButtonStyle: ButtonStyle {
         let grows: Bool
         let configuration: Configuration
         @Environment(\.isFocused) private var isFocused
+        @Environment(\.cardWarmUp) private var warmUp
+        @Environment(\.cardPress) private var press
         @State private var isHovered = false
 
         var body: some View {
             let active = isFocused || isHovered
             configuration.label
                 .signalFocusRing(active, radius: radius)
-                .scaleEffect(active && grows ? Signal.Motion.focusScale : 1)
-                .opacity(configuration.isPressed ? 0.8 : 1)
+                .scaleEffect(scale(active: active))
+                .brightness(configuration.isPressed ? -0.06 : 0)
+                .animation(Signal.Motion.press, value: configuration.isPressed)
                 .animation(Signal.Motion.focus, value: active)
                 .trackHover($isHovered)
+                // Was hinter der Kachel liegt, lädt schon, bevor sie gewählt wird: beim Drücken sofort,
+                // bei Fokus erst, wenn er kurz liegen bleibt, damit schnelles Durchwischen nichts anstößt.
+                .onChange(of: configuration.isPressed) { _, pressed in
+                    if pressed {
+                        warmUp?()
+                        press?()
+                    }
+                }
+                .task(id: active) {
+                    guard active, let warmUp else { return }
+                    try? await Task.sleep(for: .milliseconds(250))
+                    if !Task.isCancelled { warmUp() }
+                }
+        }
+
+        private func scale(active: Bool) -> CGFloat {
+            let base = active && grows ? Signal.Motion.focusScale : 1
+            // Zeilen ohne Wachsen geben weniger nach, sonst wirkt es bei breiten Flächen zu stark.
+            let press = grows ? Signal.Motion.pressScale : 0.985
+            return configuration.isPressed ? base * press : base
         }
     }
 }
@@ -271,9 +415,11 @@ extension View {
 // MARK: Auswahl
 
 /// Segmentierte Auswahl wie bei den Skip-Intervallen: 5 S | 10 S | 20 S.
+/// Die Füllung des gewählten Segments gleitet beim Wechsel zum neuen hinüber.
 public struct SignalSegments<Value: Hashable>: View {
     private let options: [(Value, String)]
     @Binding private var selection: Value
+    @Namespace private var namespace
 
     public init(_ options: [(Value, String)], selection: Binding<Value>) {
         self.options = options
@@ -284,49 +430,82 @@ public struct SignalSegments<Value: Hashable>: View {
         HStack(spacing: Signal.pt(8)) {
             ForEach(Array(options.enumerated()), id: \.offset) { _, option in
                 Button {
-                    withAnimation(Signal.Motion.press) { selection = option.0 }
+                    withAnimation(Signal.Motion.select) { selection = option.0 }
                 } label: {
                     Text(option.1)
                 }
-                .buttonStyle(SegmentStyle(isSelected: option.0 == selection))
+                .buttonStyle(SegmentStyle(isSelected: option.0 == selection, namespace: namespace))
+                .accessibilityAddTraits(option.0 == selection ? .isSelected : [])
             }
         }
     }
 
     private struct SegmentStyle: ButtonStyle {
         let isSelected: Bool
+        let namespace: Namespace.ID
 
         func makeBody(configuration: Configuration) -> some View {
-            Segment(isSelected: isSelected, configuration: configuration)
+            SignalControlFace(
+                configuration: configuration, isFilled: isSelected, minWidth: Signal.pt(84), selection: namespace
+            )
+        }
+    }
+}
+
+/// Kleine An-Aus-Taste für Sortierung und Filter. Gewählt ist sie in Limette gefüllt.
+public struct SignalChipStyle: ButtonStyle {
+    private let isSelected: Bool
+
+    public init(isSelected: Bool) {
+        self.isSelected = isSelected
+    }
+
+    public func makeBody(configuration: Configuration) -> some View {
+        SignalControlFace(configuration: configuration, size: .compact, isFilled: isSelected)
+    }
+}
+
+/// Reiht Elemente wie Wörter auf und bricht in die nächste Zeile um, wenn die Breite nicht reicht.
+public struct SignalFlow: Layout {
+    private let spacing: CGFloat
+
+    public init(spacing: CGFloat = 8) {
+        self.spacing = spacing
+    }
+
+    public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let rows = arrange(subviews, width: proposal.width ?? .infinity)
+        return CGSize(width: rows.width, height: rows.height)
+    }
+
+    public func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let rows = arrange(subviews, width: bounds.width)
+        for (index, origin) in rows.origins.enumerated() {
+            subviews[index].place(
+                at: CGPoint(x: bounds.minX + origin.x, y: bounds.minY + origin.y), anchor: .topLeading, proposal: .unspecified
+            )
         }
     }
 
-    private struct Segment: View {
-        let isSelected: Bool
-        let configuration: ButtonStyleConfiguration
-        @Environment(\.isFocused) private var isFocused
-        @State private var isHovered = false
-
-        var body: some View {
-            let active = isFocused || isHovered
-            let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
-            configuration.label
-                .font(.signalMono(19, isSelected ? .bold : .medium))
-                .foregroundStyle(isSelected ? Signal.Palette.background : Signal.Palette.text)
-                .padding(.horizontal, Signal.pt(18))
-                .frame(minWidth: Signal.pt(84), minHeight: max(36, Signal.pt(56)))
-                .background {
-                    if isSelected {
-                        shape.fill(Signal.Palette.limeFill)
-                    } else {
-                        shape.fill(active ? Signal.Palette.panelActive : Color.clear)
-                    }
-                }
-                .overlay { shape.stroke(isSelected ? Color.clear : Signal.Palette.border, lineWidth: 1) }
-                .signalFocusRing(active, radius: 6, inset: 4)
-                .animation(Signal.Motion.focus, value: active)
-                .trackHover($isHovered)
+    private func arrange(_ subviews: Subviews, width: CGFloat) -> (origins: [CGPoint], width: CGFloat, height: CGFloat) {
+        var origins = [CGPoint]()
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        var widest: CGFloat = 0
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if x > 0, x + size.width > width {
+                x = 0
+                y += rowHeight + spacing
+                rowHeight = 0
+            }
+            origins.append(CGPoint(x: x, y: y))
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+            widest = max(widest, x - spacing)
         }
+        return (origins, widest, y + rowHeight)
     }
 }
 

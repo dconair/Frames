@@ -5,3 +5,17 @@ DerivedData/
 xcuserdata/
 *.xcodeproj
 Package.resolved
+# Erzeugt xcodegen aus project.yml
+Config/*-Info.plist
+scripts/readme-bilder/quelle/
+
+# Zugangsdaten und Signierdaten gehören nie ins Repo
+.env
+.env.*
+*.p12
+*.p8
+*.cer
+*.pem
+*.mobileprovision
+*.provisionprofile
+*.keystore

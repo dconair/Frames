@@ -10,12 +10,17 @@ struct PlayerView: View {
     @Environment(AppModel.self) private var model
     @State private var session: PlayerSession?
     @State private var engineFailed = false
+    /// Die Folge, die gerade läuft. Wechselt, wenn die nächste Folge startet oder eine aus der Liste gewählt wird.
+    @State private var current: PlayerRoute?
+    @State private var flow = EpisodeFlow()
+
+    private var playing: PlayerRoute { current ?? route }
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
             if let session {
-                PlayerStage(route: route, session: session)
+                PlayerStage(route: playing, session: session, flow: flow)
             } else if engineFailed {
                 SignalNotice("Wiedergabe nicht möglich", detail: "Der Player ließ sich auf diesem Gerät nicht starten.")
             }
@@ -33,36 +38,78 @@ struct PlayerView: View {
             }
             let newSession = PlayerSession(engine: engine)
             session = newSession
+            flow.isPlaying = { [weak newSession] in newSession?.isPlaying ?? false }
+            flow.onPlay = { next in Task { await switchEpisode(to: next) } }
+            flow.onSkip = { [weak newSession] segment, announce in
+                guard let newSession else { return }
+                newSession.jump(to: segment.end(duration: newSession.duration), flash: announce ? segment.kind.skippedLabel : nil)
+            }
             let resume = model.resumePosition(metaId: route.item.metaId, videoId: route.item.videoId)
-            await newSession.start(route, settings: model.settings, resumeAt: resume)
+            await newSession.start(route, settings: model.settings, resumeAt: resume, resolver: model.linkResolver)
         }
-        .onAppear { model.isPlayerActive = true }
+        .onAppear {
+            model.isPlayerActive = true
+            // Der Player bleibt dunkel, auch wenn ein helles Farbschema gewählt ist.
+            SignalAppearance.shared.isOnStage = true
+        }
         .onDisappear {
             model.isPlayerActive = false
+            SignalAppearance.shared.isOnStage = false
+            flow.stop()
             guard let session else { return }
-            let progress = session.progress(for: route.item)
+            let progress = session.progress(for: playing.item)
             session.stop()
             Task { await model.saveProgress(progress) }
         }
+    }
+
+    /// Spielt eine andere Folge im selben Player, ohne zurück zur Quellenliste.
+    private func switchEpisode(to next: PlayerRoute) async {
+        guard let session else { return }
+        let progress = session.progress(for: playing.item)
+        Task { await model.saveProgress(progress) }
+        current = next
+        let resume = model.resumePosition(metaId: next.item.metaId, videoId: next.item.videoId)
+        await session.start(next, settings: model.settings, resumeAt: resume, resolver: model.linkResolver)
     }
 }
 
 private struct PlayerStage: View {
     let route: PlayerRoute
     let session: PlayerSession
+    let flow: EpisodeFlow
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var widthClass
+    @Environment(\.verticalSizeClass) private var heightClass
+    #endif
     @State private var controlsVisible = true
     @State private var panel: Panel?
     @State private var hideTask: Task<Void, Never>?
+    @State private var xray = XRayModel()
+    @State private var disc = PauseDiscModel()
+    /// Das Ruhebild liegt über dem Bild. Jede Taste weckt, „Auswählen“ spielt weiter.
+    @State private var resting = false
     @FocusState private var focus: FocusTarget?
 
+    private var pauseStyle: PauseDiscStyle { model.settings.pauseDisc }
+
+    private var discLook: DiscLook {
+        DiscLook(settings: model.settings, resolution: route.origin?.resolution, dynamicRange: session.formatLabel)
+    }
+
+    /// In der Pause, mit Bild, ohne offene Liste und nicht am Ende des Films.
+    private var isPausedOnPicture: Bool {
+        !session.isPlaying && session.hasPicture && !session.isBusy && !session.hasEnded && session.failure == nil && panel == nil
+    }
+
     private enum Panel {
-        case audio, subtitles
+        case audio, subtitles, xray, episodes
     }
 
     private enum FocusTarget: Hashable {
-        case surface, tracks
+        case surface, tracks, xray, episodes, segmentSkip, segmentWatch, nextEpisode
     }
 
     var body: some View {
@@ -83,15 +130,44 @@ private struct PlayerStage: View {
             surface
 
             if controlsVisible {
-                controls.transition(.opacity)
+                controls.transition(.opacity.combined(with: .scale(scale: 1.02)))
             }
 
-            if let panel {
+            pauseDiscLayer
+
+            episodeOverlay
+
+            if panel == .xray {
+                XRayPanel(model: xray, title: route.item.subtitle.map { "\(route.item.name) · \($0)" } ?? route.item.name) {
+                    closePanel()
+                }
+                .transition(.move(edge: .trailing).combined(with: .opacity))
+            } else if panel == .episodes {
+                EpisodesPanel(flow: flow, onSelect: { video in
+                    closePanel()
+                    flow.play(video: video, settings: model.settings)
+                }, onClose: closePanel)
+                .transition(.move(edge: .trailing).combined(with: .opacity))
+            } else if let panel {
                 trackPanel(panel)
                     .transition(.move(edge: .trailing).combined(with: .opacity))
             }
 
-            if TestHooks.video != nil {
+            if resting, let label = disc.label {
+                PauseScreensaver(
+                    label: label, look: discLook, subtitle: route.item.subtitle,
+                    time: session.time, duration: session.duration, period: model.settings.discSpeed.seconds
+                )
+                .contentShape(Rectangle())
+                #if os(tvOS)
+                .allowsHitTesting(false)
+                #else
+                .onTapGesture { wake() }
+                #endif
+                .transition(.opacity)
+            }
+
+            if TestHooks.video != nil || TestHooks.sampleStreams != nil {
                 // Daran lesen die Simulator-Tests ab, ob Bild und Zeit wirklich laufen.
                 Color.clear
                     .frame(width: 1, height: 1)
@@ -99,18 +175,63 @@ private struct PlayerStage: View {
                     .accessibilityIdentifier("player-status")
                     .accessibilityLabel(
                         "bild=\(session.hasPicture) spielt=\(session.isPlaying) zeit=\(Int(session.time)) "
-                            + "dauer=\(Int(session.duration)) fehler=\(session.failure ?? "-")"
+                            + "dauer=\(Int(session.duration)) fehler=\(session.failure ?? "-") "
+                            + "folge=\(route.item.videoId) taste=\(flow.activeSkip?.kind.rawValue ?? "-") "
+                            + "zaehler=\(flow.skipRemaining.map(String.init) ?? "-") "
+                            + "karte=\(flow.card.map { String(describing: $0) } ?? "-") folgen=\(flow.meta?.videos.count ?? 0) "
+                            + "disc=\(pauseStyle.rawValue) ruhe=\(resting) angaben=\(disc.label?.sources.joined(separator: "+") ?? "-")"
                     )
             }
         }
         .animation(Signal.Motion.sheet, value: controlsVisible)
         .animation(Signal.Motion.sheet, value: panel)
+        .animation(.easeInOut(duration: 0.6), value: resting)
+        .animation(Signal.Motion.sheet, value: session.isPlaying)
         .onAppear {
             focus = .surface
             scheduleHide()
         }
+        // Besetzung und Musik schon beim Start laden, damit das X-Ray beim Pausieren sofort da ist.
+        // Für jede Folge neu: startet die nächste im selben Player, gehören Gäste und Musik zu ihr.
+        .task(id: route.item.videoId) { await xray.load(route.item.xrayRequest) }
+        // Zeitmarken und Folgenliste für jede Folge neu, auch wenn die nächste im selben Player startet.
+        .task(id: route.item.videoId) { await flow.load(route, model: model) }
+        // Hülle und Disc: was das Addon weiß sofort, der Rest aus TMDB, Wikidata und fanart.tv.
+        .task(id: pauseStyle == .off ? nil : route.discRequest(meta: flow.meta)) {
+            guard pauseStyle != .off else { return }
+            await disc.load(route.discRequest(meta: flow.meta), metaReady: flow.meta != nil, model: model)
+        }
+        .onChange(of: session.time) { _, time in
+            flow.update(
+                time: time, duration: session.duration, isScrubbing: session.scrubTime != nil, settings: model.settings
+            )
+        }
+        .onChange(of: session.chapters) { _, chapters in flow.useChapters(chapters) }
+        .onChange(of: session.hasEnded) { _, ended in
+            if ended { flow.playbackEnded(settings: model.settings) }
+        }
+        #if os(tvOS)
+        // Erscheint „Intro überspringen“ oder die Karte zur nächsten Folge, liegt der Fokus darauf wie bei Netflix.
+        .onChange(of: flow.activeSkip) { _, segment in
+            // Die Taste bekommt den Fokus auch bei eingeblendeter Bedienung, sonst pausiert „Auswählen“ nur.
+            // Wer schon auf einer Taste unten steht, behält seinen Fokus.
+            if segment != nil, panel == nil, focus == .surface || focus == nil {
+                focusSoon(.segmentSkip)
+            } else if segment == nil, focus == .segmentSkip || focus == .segmentWatch {
+                focus = .surface
+            }
+        }
+        .onChange(of: flow.card) { old, card in
+            if card != nil, old == nil, panel == nil {
+                focusSoon(.nextEpisode)
+            } else if card == nil, focus == .nextEpisode {
+                focus = .surface
+            }
+        }
+        #endif
         .onChange(of: session.isPlaying) { _, isPlaying in
             if isPlaying {
+                resting = false
                 scheduleHide()
             } else {
                 showControls()
@@ -118,7 +239,8 @@ private struct PlayerStage: View {
             }
         }
         // Zwischenstand sichern, falls die App während der Wiedergabe beendet wird.
-        .task {
+        // An die Folge gebunden, sonst landete der Stand nach „Nächste Folge“ noch bei der vorigen.
+        .task(id: route.item.videoId) {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(60))
                 guard !Task.isCancelled, session.isPlaying else { continue }
@@ -127,8 +249,13 @@ private struct PlayerStage: View {
         }
         #if os(tvOS) || os(macOS)
         .onExitCommand {
-            if panel != nil {
+            if resting {
+                wake()
+            } else if panel != nil {
                 panel = nil
+                focus = .surface
+            } else if flow.card != nil, flow.card != .loading {
+                flow.dismissCard()
                 focus = .surface
             } else if controlsVisible, session.isPlaying {
                 controlsVisible = false
@@ -147,6 +274,7 @@ private struct PlayerStage: View {
     private var surface: some View {
         Button {
             #if os(tvOS)
+            resting = false
             session.togglePlay()
             showControls()
             #else
@@ -166,9 +294,19 @@ private struct PlayerStage: View {
         .accessibilityLabel("Wiedergabe")
         #if os(tvOS)
         .onMoveCommand { direction in
+            if resting {
+                // Seitwärts weckt nur, damit kein Sprung passiert. Hoch und runter wirken wie gewohnt.
+                wake()
+                if direction == .left || direction == .right { return }
+            }
             switch direction {
             case .left: skip(.backward)
             case .right: skip(.forward)
+            case .down:
+                // Die Fläche füllt den ganzen Bildschirm, darunter liegt für die Fokus-Steuerung nichts.
+                // Deshalb führt „runter“ ausdrücklich zu den Tasten unten: bei Serien zuerst zu den Folgen, sonst zum X-Ray, sonst zu Ton und Untertitel.
+                showControls()
+                focusSoon(flow.isSeries ? .episodes : (xray.isEmpty ? .tracks : .xray))
             default: showControls()
             }
         }
@@ -196,7 +334,7 @@ private struct PlayerStage: View {
         }
         .frame(maxWidth: .infinity)
         .allowsHitTesting(false)
-        .animation(Signal.Motion.focus, value: controlsVisible)
+        .animation(Signal.Motion.sheet, value: controlsVisible)
     }
 
     // MARK: Bedienung
@@ -228,38 +366,81 @@ private struct PlayerStage: View {
 
             #if !os(tvOS)
             HStack(spacing: Signal.pt(28)) {
+                // Die Beschriftung bleibt in einer Zeile, auch wenn in der Mitte die Disc Platz braucht.
                 Button("«  \(model.settings.skipBackward.label)") { skip(.backward) }
                     .buttonStyle(SignalButtonStyle())
-                Button(session.isPlaying ? "PAUSE" : "▶  WEITER") {
-                    session.togglePlay()
-                    scheduleHide()
+                    .lineLimit(1)
+                    .fixedSize()
+                if pauseStyle == .center, isPausedOnPicture, let label = disc.label {
+                    Button {
+                        session.togglePlay()
+                        scheduleHide()
+                    } label: {
+                        PauseCenterDisc(
+                            label: label, look: discLook, diameter: max(104, Signal.pt(210)),
+                            period: model.settings.discSpeed.seconds, caption: "▶  WEITER"
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .transition(.scale(scale: 0.6).combined(with: .opacity))
+                } else {
+                    Button(session.isPlaying ? "PAUSE" : "▶  WEITER") {
+                        session.togglePlay()
+                        scheduleHide()
+                    }
+                    .buttonStyle(SignalButtonStyle(.primary))
                 }
-                .buttonStyle(SignalButtonStyle(.primary))
                 Button("\(model.settings.skipForward.label)  »") { skip(.forward) }
                     .buttonStyle(SignalButtonStyle())
+                    .lineLimit(1)
+                    .fixedSize()
             }
             Spacer(minLength: 0)
             #endif
+
+            if !session.isPlaying, session.hasPicture, panel == nil {
+                XRayTeaser(model: xray)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.bottom, Signal.pt(20))
+                    .transition(.opacity.combined(with: .move(edge: .leading)))
+            }
 
             if let flash = session.flash {
                 Text(flash)
                     .font(.signalMono(26, .bold))
                     .foregroundStyle(Signal.Palette.lime)
                     .shadow(color: .black.opacity(0.8), radius: 8)
-                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+                    .contentTransition(.numericText())
+                    .transition(.scale(scale: 0.7).combined(with: .opacity))
                     .padding(.bottom, Signal.pt(16))
             }
 
             ScrubBar(session: session, previewEnabled: model.settings.scrubPreview) { scheduleHide() }
                 .padding(.bottom, Signal.pt(22))
 
-            HStack(spacing: Signal.pt(14)) {
+            HStack(spacing: Signal.Control.spacing) {
                 #if os(tvOS)
                 Text("◀ \(model.settings.skipBackward.label)   ·   \(model.settings.skipForward.label) ▶")
                     .font(.signalMono(15))
                     .foregroundStyle(Signal.Palette.textMuted)
                 #endif
                 Spacer(minLength: 0)
+                if flow.isSeries {
+                    Button("FOLGEN") { open(.episodes) }
+                        .buttonStyle(SignalButtonStyle())
+                        .focused($focus, equals: .episodes)
+                        .accessibilityIdentifier("episodes-button")
+                }
+                if flow.next != nil {
+                    Button("NÄCHSTE FOLGE  »") { flow.playNext(settings: model.settings) }
+                        .buttonStyle(SignalButtonStyle())
+                }
+                if !xray.isEmpty {
+                    Button("X-RAY") { openXRay() }
+                        .buttonStyle(SignalButtonStyle())
+                        .focused($focus, equals: .xray)
+                        .accessibilityIdentifier("xray-button")
+                }
                 if session.audioTracks.count > 1 {
                     Button("TON") { open(.audio) }
                         .buttonStyle(SignalButtonStyle())
@@ -319,12 +500,8 @@ private struct PlayerStage: View {
                     .padding(Signal.pt(10))
                 }
                 .scrollClipDisabled()
-                Button("SCHLIESSEN") {
-                    panel = nil
-                    focus = .surface
-                    scheduleHide()
-                }
-                .buttonStyle(SignalButtonStyle())
+                Button("SCHLIESSEN") { closePanel() }
+                    .buttonStyle(SignalButtonStyle())
             }
             .padding(Signal.pt(32))
             .frame(width: max(300, Signal.pt(620)))
@@ -371,19 +548,185 @@ private struct PlayerStage: View {
         panel = kind
     }
 
+    /// Wie bei Prime Video hält das X-Ray den Film an.
+    private func openXRay() {
+        if session.isPlaying { session.togglePlay() }
+        open(.xray)
+    }
+
+    /// Setzt den Fokus, sobald das Ziel gezeichnet ist. Direkt beim Einblenden greift er auf dem Fernseher noch nicht.
+    /// Während die Taste noch hereinfährt, nimmt der Fernseher den Fokus manchmal nicht an, daher ein paar Versuche.
+    private func focusSoon(_ target: FocusTarget) {
+        Task { @MainActor in
+            for _ in 0..<6 {
+                try? await Task.sleep(for: .milliseconds(200))
+                guard focus != target else { return }
+                focus = target
+            }
+        }
+    }
+
+    private func closePanel() {
+        panel = nil
+        focus = .surface
+        scheduleHide()
+    }
+
+    // MARK: Disc beim Pausieren
+
+    /// Auf dem schmalen iPhone hochkant liegt die Hülle unter dem Titel, sonst würde sie lange Titel verdecken.
+    private var sleeveTop: CGFloat {
+        #if os(iOS)
+        if widthClass == .compact, heightClass == .regular { return 150 }
+        #endif
+        return max(60, Signal.pt(140))
+    }
+
+    /// Hülle oben rechts oder Disc in der Mitte (auf dem Fernseher), solange angehalten ist.
+    @ViewBuilder
+    private var pauseDiscLayer: some View {
+        if let label = disc.label, isPausedOnPicture, !resting {
+            if pauseStyle == .sleeve, controlsVisible {
+                CaseWithDisc(
+                    label: label, look: discLook, caseWidth: max(104, Signal.pt(250)), spinning: true,
+                    period: model.settings.discSpeed.seconds, towardLeading: true, reach: 0.6
+                )
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("pause-disc")
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                .padding(.horizontal, max(20, Signal.pt(80)))
+                .padding(.top, sleeveTop)
+                .allowsHitTesting(false)
+                .transition(.move(edge: .trailing).combined(with: .opacity))
+            }
+            #if os(tvOS)
+            if pauseStyle == .center {
+                PauseCenterDisc(
+                    label: label, look: discLook, diameter: Signal.pt(360),
+                    period: model.settings.discSpeed.seconds, caption: "AUSWÄHLEN · WEITER"
+                )
+                .offset(y: -Signal.pt(70))
+                .allowsHitTesting(false)
+                .transition(.scale(scale: 0.6).combined(with: .opacity))
+            }
+            #endif
+        }
+    }
+
+    // MARK: Folgen
+
+    /// Unten rechts: „Intro überspringen“ und im Abspann die Karte zur nächsten Folge.
+    /// Beides steht auch ohne eingeblendete Bedienung und rückt nach oben, solange die Zeitleiste zu sehen ist.
+    private var episodeOverlay: some View {
+        VStack(alignment: .trailing, spacing: Signal.pt(16)) {
+            Spacer(minLength: 0)
+            if !controlsVisible, let flash = session.flash {
+                Text(flash)
+                    .font(.signalMono(22, .bold))
+                    .foregroundStyle(Signal.Palette.lime)
+                    .shadow(color: .black.opacity(0.8), radius: 8)
+                    .contentTransition(.numericText())
+                    .transition(.scale(scale: 0.7, anchor: .trailing).combined(with: .opacity))
+            }
+            if flow.card != nil {
+                NextEpisodeCard(flow: flow, onPlay: {
+                    flow.playNext(settings: model.settings)
+                }, onDismiss: {
+                    flow.dismissCard()
+                    focus = .surface
+                })
+                .focused($focus, equals: .nextEpisode)
+                .transition(.move(edge: .trailing).combined(with: .opacity))
+            } else if let segment = flow.activeSkip, panel == nil {
+                HStack(spacing: Signal.Control.spacing) {
+                    // Während der Verlauf läuft: wer den Abschnitt doch sehen will, bleibt mit „Ansehen“ drin.
+                    if flow.skipProgress != nil {
+                        Button("ANSEHEN") {
+                            flow.watchSegment()
+                            focusSoon(.segmentSkip)
+                        }
+                        .buttonStyle(SignalButtonStyle(.secondary))
+                        .shadow(color: .black.opacity(0.6), radius: 18, y: 8)
+                        .accessibilityIdentifier("segment-watch")
+                        .focused($focus, equals: .segmentWatch)
+                        #if os(tvOS)
+                        .onMoveCommand { direction in
+                            if direction == .right { focus = .segmentSkip }
+                        }
+                        #endif
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                    }
+                    skipButton(segment)
+                }
+                .animation(Signal.Motion.sheet, value: flow.skipProgress == nil)
+                .transition(.move(edge: .trailing).combined(with: .opacity))
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+        .padding(.horizontal, max(20, Signal.pt(80)))
+        .padding(.bottom, controlsVisible ? Signal.pt(250) : max(24, Signal.pt(80)))
+        .animation(Signal.Motion.sheet, value: controlsVisible)
+        .animation(Signal.Motion.sheet, value: flow.activeSkip)
+        .animation(Signal.Motion.sheet, value: flow.card)
+    }
+
+    private func skipButton(_ segment: MediaSegment) -> some View {
+                SkipSegmentButton(segment: segment, progress: flow.skipProgress) {
+                    flow.skip(segment)
+                    focus = .surface
+                }
+                .focused($focus, equals: .segmentSkip)
+                #if os(tvOS)
+                .onMoveCommand { direction in
+                    switch direction {
+                    case .left where flow.skipProgress != nil: focus = .segmentWatch
+                    case .left: skip(.backward)
+                    case .right: skip(.forward)
+                    case .down:
+                        // Wie auf der Bildfläche: runter führt zu den Tasten unten.
+                        showControls()
+                        focusSoon(flow.isSeries ? .episodes : (xray.isEmpty ? .tracks : .xray))
+                    default:
+                        focus = .surface
+                        showControls()
+                    }
+                }
+                #endif
+    }
+
     private func showControls() {
         controlsVisible = true
         scheduleHide()
     }
 
+    /// Holt die Bedienung aus dem Ruhebild zurück. Der Film bleibt angehalten.
+    private func wake() {
+        resting = false
+        focus = .surface
+        showControls()
+    }
+
     /// Blendet die Bedienung nach ein paar Sekunden aus, solange der Film läuft und nichts offen ist.
+    /// In der Pause legt sich nach der eingestellten Zeit das Ruhebild darüber, wenn es gewählt ist.
     private func scheduleHide() {
         hideTask?.cancel()
+        let restsLater = !session.isPlaying && pauseStyle == .screensaver
         hideTask = Task {
-            try? await Task.sleep(for: .seconds(4))
-            guard !Task.isCancelled, session.isPlaying, panel == nil, session.scrubTime == nil else { return }
+            try? await Task.sleep(for: .seconds(restsLater ? model.settings.screensaverDelay.seconds : 4))
+            guard !Task.isCancelled, panel == nil, session.scrubTime == nil else { return }
+            if restsLater {
+                // Nicht, solange eine Taste zum Überspringen oder die nächste Folge wartet oder der Fokus auf einer Taste liegt.
+                guard isPausedOnPicture, pauseStyle == .screensaver, flow.card == nil, flow.activeSkip == nil,
+                      focus == .surface || focus == nil, disc.label != nil else { return }
+                resting = true
+                controlsVisible = false
+                focus = .surface
+                return
+            }
+            guard session.isPlaying else { return }
             controlsVisible = false
-            focus = .surface
+            // Taste und Karte bleiben stehen, wenn die Bedienung verschwindet, ihr Fokus also auch.
+            if focus != .segmentSkip, focus != .segmentWatch, focus != .nextEpisode { focus = .surface }
         }
     }
 }
@@ -426,7 +769,9 @@ private struct ScrubBar: View {
                     Circle()
                         .fill(Signal.Palette.lime)
                         .frame(width: handleSize, height: handleSize)
-                        .shadow(color: Signal.Palette.lime.opacity(0.6), radius: 12)
+                        .shadow(color: Signal.Palette.lime.opacity(0.6), radius: session.scrubTime != nil ? 18 : 12)
+                        // Beim Spulen wächst der Griff, damit man sieht, dass man ihn hält.
+                        .scaleEffect(session.scrubTime != nil ? 1.35 : 1)
                         .offset(x: width * fraction - handleSize / 2)
                 }
                 .overlay(alignment: .bottomLeading) {
@@ -436,7 +781,7 @@ private struct ScrubBar: View {
                                 x: min(max(0, width * fraction - previewWidth / 2), max(0, width - previewWidth)),
                                 y: -(barHeight + Signal.pt(24))
                             )
-                            .transition(.opacity)
+                            .transition(.scale(scale: 0.9, anchor: .bottom).combined(with: .opacity))
                     }
                 }
                 .animation(Signal.Motion.focus, value: session.scrubTime != nil)
@@ -459,7 +804,7 @@ private struct ScrubBar: View {
         VStack(alignment: .leading, spacing: Signal.pt(6)) {
             Text(formatPlaybackTime(time))
                 .font(.signalMono(20, .bold))
-                .foregroundStyle(Signal.Palette.background)
+                .foregroundStyle(Signal.Palette.onAccent)
                 .padding(.horizontal, Signal.pt(10))
                 .padding(.vertical, Signal.pt(4))
                 .background(Signal.Palette.limeFill, in: RoundedRectangle(cornerRadius: 5, style: .continuous))

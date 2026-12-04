@@ -50,9 +50,15 @@ final class PlayerSession {
     private(set) var scrubTime: Double?
     private(set) var scrubImage: CGImage?
     private(set) var flash: String?
+    /// Kapitel der Datei. Heißen sie „Intro“ oder „Abspann“, dienen sie als Zeitmarken zum Überspringen.
+    private(set) var chapters: [MediaSegments.Chapter] = []
 
     @ObservationIgnored private var cancellables = Set<AnyCancellable>()
-    @ObservationIgnored private var cues: [SubtitleCue] = []
+    /// Untertitel nach Startzeit sortiert. Die Suche nach dem passenden läuft bei jedem Bild,
+    /// deshalb binär statt über die ganze Liste.
+    @ObservationIgnored private var cues: [TimedCue] = []
+    /// Die längste Einblendung. So weit muss die Suche höchstens zurückschauen.
+    @ObservationIgnored private var longestCue: Double = 0
     @ObservationIgnored private var commitTask: Task<Void, Never>?
     @ObservationIgnored private var thumbnailTask: Task<Void, Never>?
     @ObservationIgnored private var flashTask: Task<Void, Never>?
@@ -87,10 +93,16 @@ final class PlayerSession {
         engine.clock.$sourceTime
             .sink { [weak self] value in self?.updateSubtitle(at: value) }
             .store(in: &cancellables)
+        engine.$mediaChapters
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] chapters in
+                self?.chapters = chapters.map { .init(name: $0.name, start: $0.startSeconds, duration: $0.durationSeconds) }
+            }
+            .store(in: &cancellables)
         engine.$subtitleCues
             .sink { [weak self] cues in
                 guard let self else { return }
-                self.cues = cues
+                self.setCues(cues)
                 self.updateSubtitle(at: self.engine.clock.sourceTime)
             }
             .store(in: &cancellables)
@@ -119,9 +131,26 @@ final class PlayerSession {
 
     // MARK: Laden und Beenden
 
-    func start(_ route: PlayerRoute, settings: PlaybackSettings, resumeAt: Double?) async {
+    func start(_ route: PlayerRoute, settings: PlaybackSettings, resumeAt: Double?, resolver: StreamLinkResolver = StreamLinkResolver()) async {
         failure = nil
         hasEnded = false
+        isBusy = true
+        time = resumeAt ?? 0
+        scrubTime = nil
+        scrubImage = nil
+        chapters = []
+        // Webtor leitet erst beim Abspielen zur Datei weiter, Torrents holt Real-Debrid erst jetzt ab.
+        // Was dabei abgelehnt wird, wird hier zum Hinweis.
+        let url: URL
+        switch await resolver.resolve(route.url, headers: route.headers) {
+        case .play(let target):
+            url = target
+        case .blocked(let message):
+            failure = message
+            isBusy = false
+            return
+        }
+        guard !Task.isCancelled else { return }
         var options = LoadOptions()
         options.httpHeaders = route.headers
         options.preferredAudioLanguages = [settings.audioLanguage, "en"]
@@ -130,9 +159,9 @@ final class PlayerSession {
         }
         do {
             if let resumeAt {
-                try await engine.load(url: route.url, startPosition: resumeAt, options: options)
+                try await engine.load(url: url, startPosition: resumeAt, options: options)
             } else {
-                try await engine.load(url: route.url, options: options)
+                try await engine.load(url: url, options: options)
             }
         } catch is CancellationError {
             // Ein neuerer Ladevorgang hat diesen abgelöst.
@@ -214,7 +243,17 @@ final class PlayerSession {
         }
     }
 
-    private func showFlash(_ text: String) {
+    /// Springt ohne Vorschau direkt an eine Stelle, etwa ans Ende des Intros.
+    func jump(to target: Double, flash text: String? = nil) {
+        commitTask?.cancel()
+        let upper = duration > 0 ? duration : target
+        let clamped = min(max(0, target), upper)
+        if let text { showFlash(text) }
+        scrubTime = clamped
+        commitScrub()
+    }
+
+    func showFlash(_ text: String) {
         flashTask?.cancel()
         withAnimation(Signal.Motion.press) { flash = text }
         flashTask = Task { [weak self] in
@@ -253,8 +292,6 @@ final class PlayerSession {
             isPlaying = false
             isBusy = false
             failure = message
-        default:
-            break
         }
     }
 
@@ -294,20 +331,47 @@ final class PlayerSession {
         return parts.isEmpty ? fallback : parts.joined(separator: " · ")
     }
 
-    private func updateSubtitle(at sourceTime: Double) {
-        guard !cues.isEmpty else {
-            if subtitleText != nil { subtitleText = nil }
-            return
-        }
-        var lines: [String] = []
-        for cue in cues {
+    private struct TimedCue {
+        let start: Double
+        let end: Double
+        let text: String
+    }
+
+    private func setCues(_ raw: [SubtitleCue]) {
+        var timed: [TimedCue] = []
+        timed.reserveCapacity(raw.count)
+        for cue in raw {
             let start: Double? = cue.startTime
             let end: Double? = cue.endTime
             let text: String? = cue.text
-            guard let start, let end, let text, !text.isEmpty else { continue }
-            if start <= sourceTime, sourceTime <= end { lines.append(text) }
+            guard let start, let end, let text, !text.isEmpty, end >= start else { continue }
+            timed.append(TimedCue(start: start, end: end, text: text))
         }
-        let joined = lines.isEmpty ? nil : lines.joined(separator: "\n")
+        timed.sort { $0.start < $1.start }
+        cues = timed
+        longestCue = timed.reduce(0) { max($0, $1.end - $1.start) }
+    }
+
+    private func updateSubtitle(at sourceTime: Double) {
+        guard !cues.isEmpty, sourceTime.isFinite else {
+            if subtitleText != nil { subtitleText = nil }
+            return
+        }
+        // Erster Untertitel, der erst nach der aktuellen Zeit beginnt.
+        var low = 0
+        var high = cues.count
+        while low < high {
+            let mid = (low + high) / 2
+            if cues[mid].start <= sourceTime { low = mid + 1 } else { high = mid }
+        }
+        // Davor liegen die Kandidaten. Weiter zurück als die längste Einblendung kann keiner mehr laufen.
+        var lines: [String] = []
+        var index = low - 1
+        while index >= 0, cues[index].start >= sourceTime - longestCue {
+            if cues[index].end >= sourceTime { lines.append(cues[index].text) }
+            index -= 1
+        }
+        let joined = lines.isEmpty ? nil : lines.reversed().joined(separator: "\n")
         if joined != subtitleText { subtitleText = joined }
     }
 }

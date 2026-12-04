@@ -7,6 +7,7 @@ public struct RootView: View {
     @State private var model: AppModel
     /// Die Start-Animation liegt über allem, bis sie durchgelaufen ist.
     @State private var showsLaunch = TestHooks.video == nil
+    private let launchStyle = StartPreferences.styleForThisLaunch
 
     @MainActor
     public init() {
@@ -18,6 +19,39 @@ public struct RootView: View {
         _model = State(initialValue: model)
     }
 
+    /// Für den Test mit `-frames-folgen`: der Testfilm als erste Folge einer bekannten Serie.
+    private static let episodeTestItem = PlaybackItem(
+        metaId: "tt0903747", type: "series", name: "Breaking Bad", poster: nil,
+        videoId: "tt0903747:1:1", subtitle: "S01 E01 · Pilot"
+    )
+
+    /// Echte Titel für die Aufnahmen von Hülle und Disc. Alles Weitere holt die App wie sonst auch aus den Quellen.
+    private static var discTestItem: (item: PlaybackItem, resolution: StreamInfo.Resolution) {
+        switch TestHooks.discTitle {
+        case "breakingbad":
+            return (PlaybackItem(
+                metaId: "tt0903747", type: "series", name: "Breaking Bad", poster: nil,
+                videoId: "tt0903747:2:1", subtitle: "S02 E01 · Seven Thirty-Seven", year: 2008
+            ), .fullHD)
+        case "oppenheimer":
+            return (PlaybackItem(
+                metaId: "tt15398776", type: "movie", name: "Oppenheimer", poster: nil,
+                videoId: "tt15398776", subtitle: "2023", runtimeMinutes: 180, year: 2023
+            ), .uhd)
+        case "interstellar":
+            return (PlaybackItem(
+                metaId: "tt0816692", type: "movie", name: "Interstellar", poster: nil,
+                videoId: "tt0816692", subtitle: "2014", runtimeMinutes: 169, year: 2014
+            ), .fullHD)
+        default:
+            return (PlaybackItem(
+                metaId: "tt15239678", type: "movie", name: "Dune: Part Two", poster: nil,
+                videoId: "tt15239678", subtitle: "2024", runtimeMinutes: 167, year: 2024,
+                cast: ["Timothée Chalamet", "Zendaya", "Rebecca Ferguson", "Javier Bardem"]
+            ), .uhd)
+        }
+    }
+
     public var body: some View {
         ZStack {
             Signal.Palette.background.ignoresSafeArea()
@@ -27,13 +61,27 @@ public struct RootView: View {
             case .loggedOut:
                 LoginView()
                     .transition(.opacity)
+            case .setup:
+                SetupView()
+                    .transition(.opacity.combined(with: .move(edge: .trailing)))
             case .ready:
                 if let video = TestHooks.video {
                     NavigationStack {
-                        PlayerView(route: PlayerRoute(url: video, headers: [:], item: PlaybackItem(
-                            metaId: "frames-test", type: "movie", name: "Testvideo", poster: nil,
-                            videoId: "frames-test", subtitle: nil
-                        )))
+                        PlayerView(route: PlayerRoute(url: video, headers: [:], item: TestHooks.playsEpisodes
+                            ? Self.episodeTestItem
+                            : TestHooks.discFilm
+                            ? Self.discTestItem.item
+                            : TestHooks.opensXRay
+                            ? PlaybackItem(
+                                metaId: "tt0903747", type: "series", name: "Breaking Bad", poster: nil,
+                                videoId: "tt0903747:2:3", subtitle: "S02 E03 · Bit by a Dead Bee", year: 2008
+                            )
+                            : PlaybackItem(
+                                metaId: "frames-test", type: "movie", name: "Testvideo", poster: nil,
+                                videoId: "frames-test", subtitle: nil
+                            ), origin: TestHooks.discFilm
+                                ? StreamOrigin(addonName: "Test", bingeGroup: nil, resolution: Self.discTestItem.resolution, service: nil)
+                                : nil))
                     }
                 } else {
                     MainView()
@@ -41,21 +89,24 @@ public struct RootView: View {
                 }
             }
             if showsLaunch {
-                LaunchAnimation()
+                LaunchAnimation(style: launchStyle)
                     .transition(.opacity)
                     .zIndex(1)
             }
         }
         .animation(Signal.Motion.sheet, value: model.phase)
+        .modifier(DeepLinkPresenter())
         .environment(model)
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(SignalAppearance.shared.isLight ? .light : .dark)
         .tint(Signal.Palette.lime)
         .task { await model.start() }
+        .task { StartPreferences.shared.applyDockIcon() }
         .task {
-            try? await Task.sleep(for: .milliseconds(LaunchAnimation.duration))
-            withAnimation(.easeOut(duration: 0.4)) { showsLaunch = false }
+            try? await Task.sleep(for: .milliseconds(launchStyle.duration))
+            withAnimation(Signal.Motion.sheet) { showsLaunch = false }
         }
         .onChange(of: model.settings) { _, _ in model.saveSettings() }
+        .onOpenURL { model.open($0) }
     }
 }
 
@@ -148,20 +199,37 @@ enum CompactTab: String, CaseIterable, Identifiable {
 /// Seitenleiste links auf Fernseher, iPad und Mac. Auf schmalen Geräten eine Leiste unten.
 struct MainView: View {
     @State private var section: AppSection = .home
+    /// Was im Bereich geöffnet ist. Auf breiten Geräten weicht die Seitenleiste, sobald eine Detailseite offen ist:
+    /// So steht das Hintergrundbild über die ganze Breite und wird nicht beschnitten.
+    @State private var path = NavigationPath()
+    @Namespace private var hero
+    @Namespace private var focusScope
+    @State private var flight = HeroFlight()
     @Environment(AppModel.self) private var model
 
     var body: some View {
         GeometryReader { proxy in
             if proxy.size.width >= 700 {
-                HStack(spacing: 0) {
-                    if !model.isPlayerActive {
-                        Sidebar(section: $section)
-                            .frame(width: Signal.pt(280) + 40)
-                            .transition(.move(edge: .leading))
+                // Die Seitenleiste liegt über dem Inhalt, statt ihm Platz wegzunehmen. Öffnet sich eine Detailseite,
+                // gleitet sie nur hinaus; der Inhalt muss sich nicht mitten im Übergang neu anordnen.
+                // Die Startseite eines Bereichs hält dafür links den Platz der Leiste frei.
+                content(compact: false)
+                    .overlay(alignment: .leading) {
+                        if !model.isPlayerActive, path.isEmpty {
+                            Sidebar(section: $section)
+                                .frame(width: Self.sidebarWidth)
+                                .transition(.move(edge: .leading))
+                        }
                     }
-                    content(compact: false)
-                }
-                .animation(Signal.Motion.sheet, value: model.isPlayerActive)
+                    .animation(Signal.Motion.sheet, value: model.isPlayerActive)
+                    .animation(Signal.Motion.hero, value: path.isEmpty)
+                    #if os(tvOS)
+                    .focusScope(focusScope)
+                    #endif
+                    #if !os(iOS)
+                    .environment(\.heroFlight, flight)
+                    .overlay { HeroFlightLayer(flight: flight) }
+                    #endif
             } else {
                 VStack(spacing: 0) {
                     content(compact: true)
@@ -173,9 +241,11 @@ struct MainView: View {
         }
     }
 
+    static var sidebarWidth: CGFloat { Signal.pt(280) + 40 }
+
     private func content(compact: Bool) -> some View {
         let segments = compact ? CompactTab(section).segments : []
-        return NavigationStack {
+        return NavigationStack(path: $path) {
             VStack(spacing: 0) {
                 if !segments.isEmpty {
                     SignalSegments(segments, selection: $section)
@@ -194,21 +264,32 @@ struct MainView: View {
                 }
             }
             .background(Signal.Palette.background)
+            // Der Abschnitt für den Fokus endet an der Seitenleiste. Reichte er unter sie, fände der Fokus
+            // von der Leiste aus nach rechts keinen Weg in den Inhalt.
+            #if os(tvOS) || os(macOS)
+            .focusSection()
+            #endif
+            #if os(tvOS)
+            // Beim Start liegt der Fokus im Inhalt, nicht in der Leiste, die über ihm liegt.
+            .prefersDefaultFocus(true, in: focusScope)
+            #endif
+            .padding(.leading, compact ? 0 : Self.sidebarWidth)
             .framesDestinations()
         }
         // Jeder Bereich bekommt seinen eigenen Verlauf.
         .id(section)
+        .onChange(of: section) { _, _ in path = NavigationPath() }
+        .environment(\.heroNamespace, hero)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Signal.Palette.background)
-        #if os(tvOS) || os(macOS)
-        .focusSection()
-        #endif
     }
 }
 
 private struct Sidebar: View {
     @Binding var section: AppSection
     @FocusState private var focused: AppSection?
+    /// Die Markierung des gewählten Bereichs gleitet beim Wechsel zur neuen Zeile.
+    @Namespace private var selection
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -245,24 +326,26 @@ private struct Sidebar: View {
 
     private func row(_ item: AppSection) -> some View {
         Button {
-            withAnimation(Signal.Motion.sheet) { section = item }
+            withAnimation(Signal.Motion.select) { section = item }
         } label: {
             Text(item.title)
         }
-        .buttonStyle(SidebarItemStyle(isSelected: item == section))
+        .buttonStyle(SidebarItemStyle(isSelected: item == section, selection: selection))
         .focused($focused, equals: item)
     }
 }
 
 private struct SidebarItemStyle: ButtonStyle {
     let isSelected: Bool
+    let selection: Namespace.ID
 
     func makeBody(configuration: Configuration) -> some View {
-        Item(isSelected: isSelected, configuration: configuration)
+        Item(isSelected: isSelected, selection: selection, configuration: configuration)
     }
 
     private struct Item: View {
         let isSelected: Bool
+        let selection: Namespace.ID
         let configuration: ButtonStyleConfiguration
         @Environment(\.isFocused) private var isFocused
         @State private var isHovered = false
@@ -271,20 +354,26 @@ private struct SidebarItemStyle: ButtonStyle {
             let active = isFocused || isHovered
             configuration.label
                 .font(.signal(23, isSelected ? .semibold : .medium))
-                .foregroundStyle(isSelected || active ? Color.white : Signal.Palette.textMuted)
+                .foregroundStyle(isSelected || active ? Signal.Palette.text : Signal.Palette.textMuted)
                 .padding(.horizontal, Signal.pt(28))
-                .frame(maxWidth: .infinity, minHeight: max(36, Signal.pt(60)), alignment: .leading)
-                .background(isSelected || active ? Signal.Palette.panelActive : Color.clear)
-                .overlay(alignment: .leading) {
-                    Rectangle()
-                        .fill(Signal.Palette.lime)
-                        .frame(width: 4)
-                        .opacity(isSelected ? 1 : 0)
+                .frame(maxWidth: .infinity, minHeight: Signal.Control.height, alignment: .leading)
+                .background {
+                    if isSelected {
+                        // Fläche und Leiste links wandern gemeinsam zum gewählten Bereich.
+                        Signal.Palette.panelActive
+                            .overlay(alignment: .leading) {
+                                Rectangle().fill(Signal.Palette.lime).frame(width: 4)
+                            }
+                            .matchedGeometryEffect(id: "bereich", in: selection)
+                    } else if active {
+                        Signal.Palette.panelActive
+                    }
                 }
-                .shadow(color: Signal.Palette.lime.opacity(active ? 0.3 : 0), radius: active ? 18 : 0)
+                .shadow(color: Signal.Palette.lime.opacity(active ? 0.3 * Signal.Palette.glow : 0), radius: active ? 18 : 0)
                 .contentShape(Rectangle())
+                .offset(x: configuration.isPressed ? 2 : 0)
+                .animation(Signal.Motion.press, value: configuration.isPressed)
                 .animation(Signal.Motion.focus, value: active)
-                .animation(Signal.Motion.focus, value: isSelected)
                 .trackHover($isHovered)
         }
     }
@@ -292,13 +381,16 @@ private struct SidebarItemStyle: ButtonStyle {
 
 private struct BottomBar: View {
     @Binding var section: AppSection
+    /// Der Strich über dem gewählten Punkt gleitet beim Wechsel hinüber.
+    @Namespace private var selection
 
     var body: some View {
         let current = CompactTab(section)
         HStack(spacing: 0) {
             ForEach(CompactTab.allCases) { tab in
                 Button {
-                    if tab != current { section = tab.root }
+                    guard tab != current else { return }
+                    withAnimation(Signal.Motion.select) { section = tab.root }
                 } label: {
                     VStack(spacing: 5) {
                         Image(systemName: tab.symbol)
@@ -311,21 +403,27 @@ private struct BottomBar: View {
                     .foregroundStyle(tab == current ? Signal.Palette.lime : Signal.Palette.textMuted)
                     .frame(maxWidth: .infinity, minHeight: 52)
                     .overlay(alignment: .top) {
-                        Rectangle()
-                            .fill(Signal.Palette.lime)
-                            .frame(width: 28, height: 3)
-                            .opacity(tab == current ? 1 : 0)
-                            .offset(y: -7)
+                        if tab == current {
+                            Rectangle()
+                                .fill(Signal.Palette.lime)
+                                .frame(width: 28, height: 3)
+                                .matchedGeometryEffect(id: "punkt", in: selection)
+                                .offset(y: -7)
+                        }
                     }
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(tab.title)
+                .accessibilityAddTraits(tab == current ? .isSelected : [])
             }
         }
         .padding(.top, 7)
         .background(Signal.Palette.sidebar.ignoresSafeArea(edges: .bottom))
         .overlay(alignment: .top) { Rectangle().fill(Signal.Palette.line).frame(height: 1) }
+        #if os(iOS)
+        .sensoryFeedback(.selection, trigger: current)
+        #endif
     }
 }
 #endif
