@@ -904,6 +904,105 @@ final class FramesUITests: XCTestCase {
         #endif
     }
 
+    // MARK: Bewegung
+
+    /// Fährt die Wege ab, auf denen Übergänge zu sehen sind: von einer Kachel in die Detailseite und zurück,
+    /// eine zweite Kachel, Scrollen auf der Detailseite, die Quellenliste mit Filtern. Läuft mit festen
+    /// Beispielquellen und ohne Konto. Die CI nimmt dabei den Bildschirm auf, einmal mit dem Stand von main
+    /// und einmal mit dem neuen, damit sich vorher und nachher vergleichen lassen.
+    func testBewegung() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-frames-gast", "-frames-beispielquellen", "-frames-home", "landscape", "-frames-start", "stapel"]
+        app.launch()
+        XCTAssertTrue(waitForContent(in: app, seconds: 60), "Auf Home sind keine Kataloge erschienen.")
+        sleep(5)
+        print("FRAMES-UI Bewegung: Home steht")
+
+        #if os(tvOS)
+        let remote = XCUIRemote.shared
+        // Von der Bühne in die erste Reihe und dort zwei Kacheln weiter.
+        for button in [XCUIRemote.Button.down, .right, .right] {
+            remote.press(button)
+            usleep(700_000)
+        }
+        sleep(1)
+        print("FRAMES-UI Bewegung: öffne \(focusedLabel(in: app))")
+        remote.press(.select)
+        sleep(4)
+        // Auf der Detailseite nach unten und wieder hoch, dann zurück.
+        for button in [XCUIRemote.Button.down, .down, .up, .up] {
+            remote.press(button)
+            usleep(900_000)
+        }
+        remote.press(.menu)
+        sleep(3)
+        remote.press(.right)
+        sleep(1)
+        print("FRAMES-UI Bewegung: öffne \(focusedLabel(in: app))")
+        remote.press(.select)
+        sleep(4)
+        #else
+        app.swipeUp()
+        sleep(2)
+        guard let first = titleCards(in: app).first else {
+            XCTFail("Keine Kachel zum Antippen gefunden.")
+            return
+        }
+        print("FRAMES-UI Bewegung: öffne \(first.label)")
+        first.tap()
+        sleep(4)
+        app.swipeUp()
+        sleep(2)
+        app.swipeDown()
+        sleep(2)
+        goBack(in: app)
+        sleep(1)
+        let cards = titleCards(in: app)
+        if cards.count > 1 {
+            print("FRAMES-UI Bewegung: öffne \(cards[1].label)")
+            cards[1].tap()
+        } else {
+            cards.first?.tap()
+        }
+        sleep(4)
+        #endif
+
+        let play = app.buttons["detail-abspielen"]
+        guard play.waitForExistence(timeout: 20) else {
+            XCTFail("Auf der Detailseite fehlt „Abspielen“.")
+            return
+        }
+        activate(play, in: app)
+        let toggle = app.buttons["quellen-filter"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 20), "Die Quellenliste ist nicht erschienen.")
+        sleep(3)
+        openFilters(toggle, in: app)
+        sleep(2)
+        _ = choose("1080p", among: ["2160p", "1080p", "720p"], in: app)
+        sleep(2)
+        _ = choose("1080p", among: ["2160p", "1080p", "720p"], in: app)
+        sleep(2)
+        goBack(in: app)
+        sleep(1)
+        goBack(in: app)
+        sleep(2)
+        print("FRAMES-UI Bewegung aufgenommen")
+    }
+
+    #if !os(tvOS)
+    /// Kacheln aus den Reihen, die gerade ganz zu sehen sind. Tasten der Navigation und die Bühne zählen nicht.
+    private func titleCards(in app: XCUIApplication) -> [XCUIElement] {
+        let frame = app.windows.firstMatch.frame
+        // Nur über die Lage filtern: `isHittable` scheitert an Kacheln, die außerhalb des Bildschirms liegen.
+        return app.buttons.allElementsBoundByIndex.prefix(60).filter { button in
+            guard !sections.contains(button.label), button.identifier != "buehne-ansehen" else { return false }
+            let box = button.frame
+            return box.width > 80 && box.minX >= frame.minX && box.maxX <= frame.maxX
+                && box.minY > frame.minY + 120 && box.maxY < frame.maxY - 120
+        }
+    }
+    #endif
+
     // MARK: Hilfen
 
     /// Sperrt Stremio das Test-Konto bis zu einem neuen Passwort, ist das kein Fehler der App.

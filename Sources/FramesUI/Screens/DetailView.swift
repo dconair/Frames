@@ -11,17 +11,41 @@ import FramesCore
 struct DetailView: View {
     let route: MetaRoute
     @Environment(AppModel.self) private var model
+    @Environment(\.heroFlight) private var flight
     @State private var meta: Meta?
     @State private var failure: String?
     @State private var season: Int?
     @State private var art: ArtworkChoices
-    @State private var revealed = false
+    @State private var revealed: Bool
+    /// Wie weit die Seite gescrollt ist. Liegt in einem eigenen Objekt, damit beim Scrollen nur die Bühne
+    /// neu gezeichnet wird und nicht die ganze Seite.
+    @State private var depth = ScrollDepth()
 
     init(route: MetaRoute) {
         self.route = route
-        // Schon vor dem Laden der Details: Bilder über die IMDb-Nummer, damit die Seite sofort steht.
-        _art = State(initialValue: ArtworkChoices(id: route.id, logo: nil, background: nil, poster: nil))
+        // Schon vor dem Laden der Details: Bilder aus der Kachel und über die IMDb-Nummer, damit die Seite
+        // ab dem ersten Bild des Übergangs steht.
+        if let preview = route.preview {
+            _art = State(initialValue: ArtworkChoices(meta: preview))
+        } else {
+            _art = State(initialValue: ArtworkChoices(id: route.id, logo: nil, background: nil, poster: nil))
+        }
+        // Wächst die Seite aus der Kachel heraus, trägt der Zoom den Auftritt. Dann steht alles schon,
+        // statt während des Zooms noch nachzurücken.
+        _revealed = State(initialValue: Self.zooms(route))
     }
+
+    /// Den Zoom aus der Kachel gibt es auf iPhone und iPad.
+    private static func zooms(_ route: MetaRoute) -> Bool {
+        #if os(iOS)
+        return route.source != nil
+        #else
+        return false
+        #endif
+    }
+
+    /// Was sich schon zeigen lässt: die vollen Details oder, bis sie da sind, was die Kachel wusste.
+    private var shown: Meta? { meta ?? route.preview }
 
     var body: some View {
         GeometryReader { proxy in
@@ -35,25 +59,34 @@ struct DetailView: View {
                     }
                     Group {
                         if let meta {
-                            if meta.isSeries {
-                                episodes(of: meta)
+                            VStack(alignment: .leading, spacing: Signal.pt(40)) {
+                                if meta.isSeries {
+                                    episodes(of: meta)
+                                }
+                                credits(of: meta)
                             }
-                            credits(of: meta)
+                            // Folgen und Besetzung rücken von unten nach, sobald die Details da sind.
+                            .transition(.asymmetric(
+                                insertion: .offset(y: Signal.pt(48)).combined(with: .opacity),
+                                removal: .opacity
+                            ))
                         } else if let failure {
                             SignalNotice("Details nicht verfügbar", detail: failure)
-                        } else {
+                        } else if route.preview == nil {
                             SignalNotice("Wird geladen", isLoading: true)
                         }
                     }
                     .padding(.horizontal, wide ? PageInsets.horizontal + Signal.pt(40) : PageInsets.horizontal)
                     .frame(maxWidth: wide ? Signal.pt(1300) : .infinity, alignment: .leading)
-                    .reveal(revealed, 5)
                 }
                 .padding(.bottom, PageInsets.bottom)
                 .frame(width: proxy.size.width, alignment: .leading)
             }
             .scrollIndicators(.hidden)
             .scrollClipDisabled()
+            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in
+                depth.offset = y
+            }
             .background {
                 if wide {
                     wideBackdrop
@@ -76,7 +109,7 @@ struct DetailView: View {
         guard meta == nil else { return }
         do {
             let loaded = try await model.meta(type: route.type, id: route.id)
-            withAnimation(Signal.Motion.sheet) {
+            withAnimation(Signal.Motion.entrance(0)) {
                 meta = loaded
                 season = loaded.seasons.first
                 art = ArtworkChoices(meta: loaded)
@@ -94,7 +127,8 @@ struct DetailView: View {
     /// Fernseher, iPad, Mac: das Bild füllt die ganze Fläche. Verläufe von links und unten tragen den Text.
     private var wideBackdrop: some View {
         ZStack {
-            BackdropStage(urls: art.backgrounds)
+            BackdropStage(urls: art.backgrounds, settles: flight?.active?.id != route.id)
+                .modifier(BackdropParallax(depth: depth))
             LinearGradient(
                 stops: [
                     .init(color: Signal.Palette.background.opacity(0.94), location: 0),
@@ -115,7 +149,7 @@ struct DetailView: View {
     /// iPhone: unscharfe Kopie des Bilds als Grund der ganzen Seite. Das scharfe Bild steht im Inhalt.
     private var compactBackdrop: some View {
         ZStack {
-            ChainedImage(urls: art.backgrounds) { Color.clear }
+            ChainedImage(urls: art.backgrounds, size: .blur, develops: false) { Color.clear }
                 .blur(radius: 50)
                 .opacity(0.5)
             LinearGradient(
@@ -134,11 +168,11 @@ struct DetailView: View {
             VStack(alignment: .leading, spacing: Signal.pt(20)) {
                 SignalEyebrow(eyebrow)
                     .reveal(revealed, 0)
-                TitleLogo(title: meta?.name ?? route.name, urls: art.logos, maxWidth: Signal.pt(720), maxHeight: Signal.pt(220))
+                TitleLogo(title: shown?.name ?? route.name, urls: art.logos, maxWidth: Signal.pt(720), maxHeight: Signal.pt(220))
                     .reveal(revealed, 1)
                 facts(centered: false)
                     .reveal(revealed, 2)
-                if let description = meta?.description {
+                if let description = shown?.description {
                     Text(description)
                         .font(.signal(24))
                         .lineSpacing(Signal.pt(7))
@@ -161,7 +195,7 @@ struct DetailView: View {
     private func compactHero(width: CGFloat) -> some View {
         VStack(spacing: Signal.pt(22)) {
             // Das Bild in voller Breite und vollem Format, nichts wird abgeschnitten.
-            ChainedImage(urls: art.backgrounds, contentMode: .fit) {
+            ChainedImage(urls: art.backgrounds, contentMode: .fit, size: .backdrop, develops: false) {
                 Color.clear
             }
             .frame(width: width, height: width * 9 / 16)
@@ -171,9 +205,12 @@ struct DetailView: View {
                     startPoint: .top, endPoint: .bottom
                 )
             }
+            // Zieht man die Seite nach unten, dehnt sich das Bild nach oben mit, statt eine Lücke zu lassen.
+            // Beim Hochscrollen bleibt es etwas zurück, das gibt Tiefe.
+            .modifier(StretchyHeader(depth: depth, height: width * 9 / 16))
             .overlay(alignment: .bottom) {
                 TitleLogo(
-                    title: meta?.name ?? route.name, urls: art.logos, maxWidth: width * 0.72, maxHeight: Signal.pt(150),
+                    title: shown?.name ?? route.name, urls: art.logos, maxWidth: width * 0.72, maxHeight: Signal.pt(150),
                     alignment: .center, fontSize: 72
                 )
                 .offset(y: Signal.pt(46))
@@ -188,7 +225,7 @@ struct DetailView: View {
                     .reveal(revealed, 2)
                 actions
                     .reveal(revealed, 3)
-                if let description = meta?.description {
+                if let description = shown?.description {
                     Text(description)
                         .font(.signal(24))
                         .lineSpacing(Signal.pt(7))
@@ -205,7 +242,7 @@ struct DetailView: View {
 
     /// Das Cover links neben den Angaben, wie im Regal.
     private var cover: some View {
-        ChainedImage(urls: art.posters) {
+        ChainedImage(urls: art.posters, size: .poster) {
             Rectangle().fill(Signal.Palette.panel)
         }
         .frame(width: Signal.pt(250), height: Signal.pt(375))
@@ -217,7 +254,7 @@ struct DetailView: View {
 
     @ViewBuilder
     private func facts(centered: Bool) -> some View {
-        if let meta {
+        if let meta = shown {
             VStack(alignment: centered ? .center : .leading, spacing: Signal.pt(14)) {
                 let line = [meta.releaseInfo, meta.runtime].compactMap { $0 }
                 HStack(spacing: Signal.pt(14)) {
@@ -244,8 +281,15 @@ struct DetailView: View {
         }
     }
 
+    /// Bis die Details da sind, hält eine unsichtbare Taste den Platz frei, damit darunter nichts springt.
     @ViewBuilder
     private var actions: some View {
+        if meta == nil, failure == nil {
+            Button {} label: { Text("▶  ABSPIELEN") }
+                .buttonStyle(SignalButtonStyle(.primary))
+                .hidden()
+                .accessibilityHidden(true)
+        }
         if let meta {
             if meta.isSeries {
                 if let target = startEpisode(of: meta) {
@@ -280,7 +324,8 @@ struct DetailView: View {
             metaId: meta.id, type: meta.type, name: meta.name, poster: meta.poster?.absoluteString,
             videoId: meta.streamId(for: episode),
             subtitle: episode.map { [$0.code, $0.title].compactMap { $0 }.joined(separator: " · ") } ?? meta.releaseInfo,
-            runtimeMinutes: meta.runtimeMinutes, year: meta.year, cast: meta.cast
+            runtimeMinutes: meta.runtimeMinutes, year: meta.year, cast: meta.cast,
+            backdrop: art.backgrounds.first
         ))
     }
 
@@ -291,7 +336,7 @@ struct DetailView: View {
         case "series": kind = "Serie"
         default: kind = route.type
         }
-        if let meta, meta.isSeries {
+        if let meta = shown, meta.isSeries, !meta.videos.isEmpty {
             let count = meta.seasons.filter { $0 > 0 }.count
             return "\(kind) // \(count) \(count == 1 ? "Staffel" : "Staffeln")"
         }
@@ -359,9 +404,10 @@ struct DetailView: View {
 }
 
 extension View {
-    /// Auftritt beim Öffnen der Seite: Teile setzen nacheinander ein und gleiten an ihren Platz.
+    /// Auftritt beim Öffnen der Seite: Teile gleiten nacheinander mit einer Feder an ihren Platz.
+    /// Das Aufblenden ist kurz und früh vorbei, die Bewegung trägt den Auftritt.
     func reveal(_ shown: Bool, _ position: Int, from edge: Edge = .bottom) -> some View {
-        let distance = Signal.pt(40)
+        let distance = Signal.pt(edge == .leading || edge == .trailing ? 70 : 34)
         let offset: CGSize
         switch edge {
         case .leading: offset = CGSize(width: -distance, height: 0)
@@ -371,9 +417,43 @@ extension View {
         }
         return self
             .opacity(shown ? 1 : 0)
+            .animation(Signal.Motion.entranceFade(position), value: shown)
             .offset(shown ? .zero : offset)
-            .scaleEffect(shown ? 1 : 0.97, anchor: .bottomLeading)
-            .animation(Signal.Motion.staggered(position), value: shown)
+            .scaleEffect(shown ? 1 : 0.96, anchor: edge == .leading ? .leading : .bottomLeading)
+            .animation(Signal.Motion.entrance(position), value: shown)
+    }
+}
+
+/// Wie weit eine Seite gescrollt ist, für Bewegungen, die daran hängen.
+@Observable
+final class ScrollDepth {
+    var offset: CGFloat = 0
+}
+
+/// Das Bild oben auf dem iPhone: Zieht man die Seite nach unten, dehnt es sich nach oben mit, statt eine Lücke
+/// zu lassen. Beim Hochscrollen bleibt es etwas zurück, das gibt Tiefe.
+private struct StretchyHeader: ViewModifier {
+    let depth: ScrollDepth
+    let height: CGFloat
+
+    func body(content: Content) -> some View {
+        let y = depth.offset
+        let pull = max(0, -y)
+        content
+            .scaleEffect((max(height, 1) + pull) / max(height, 1), anchor: .bottom)
+            .offset(y: y > 0 ? y * 0.35 : 0)
+    }
+}
+
+/// Die Bühne hinter der Detailseite bleibt beim Scrollen zurück und dunkelt ab, wie bei Apple TV.
+private struct BackdropParallax: ViewModifier {
+    let depth: ScrollDepth
+
+    func body(content: Content) -> some View {
+        let y = max(0, depth.offset)
+        content
+            .offset(y: -y * 0.3)
+            .overlay { Signal.Palette.background.opacity(min(0.55, y / 1400)).ignoresSafeArea() }
     }
 }
 
