@@ -10,7 +10,8 @@ actor LogoAnalyzer {
     static let shared = LogoAnalyzer()
     /// Fertig beschnittene Logos, ohne Warten lesbar: so steht ein Logo beim zweiten Mal sofort da,
     /// auch mitten in einem Übergang.
-    private nonisolated static let ready = NSCache<NSURL, CGImage>()
+    // NSCache ist threadsicher, darum darf jeder ohne Warten hineinsehen.
+    nonisolated(unsafe) private static let ready = NSCache<NSURL, CGImage>()
 
     nonisolated static func readyLogo(_ url: URL) -> CGImage? {
         ready.object(forKey: url as NSURL)
