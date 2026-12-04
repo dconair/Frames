@@ -63,7 +63,7 @@ struct TitleLink<Label: View>: View {
         let art = route.preview.map(ArtworkChoices.init(meta:))
             ?? ArtworkChoices(id: route.id, logo: nil, background: nil, poster: nil)
         let start = SignalAppearance.shared.homeLayout == .landscape && scope != "bibliothek" ? art.landscapes : art.posters
-        flight.launch(id: route.id, rect: frame.rect, start: start, end: art.backgrounds)
+        flight.launch(id: route.id, box: frame, tile: start, backdrop: art.backgrounds)
     }
 
     /// Holt Bühnenbild, Logo und Cover der Detailseite in den Speicher.

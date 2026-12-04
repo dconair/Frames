@@ -394,6 +394,9 @@ public enum Signal {
         }
         /// Die Kachel wächst auf Apple TV und Mac zur Detailseite: zügig los, weich aufsetzen.
         public static let flight = Animation.spring(duration: 0.66, bounce: 0.06)
+        /// Der Rückweg in die Kachel: etwas schneller als der Hinweg und mit einem Hauch Nachgeben beim Aufsetzen,
+        /// damit die Kachel spürbar an ihrem Platz ankommt.
+        public static let flightBack = Animation.spring(duration: 0.56, bounce: 0.1)
         /// Langsames Heranfahren an Hintergrundbilder, wie bei Apple TV.
         public static let drift = Animation.easeInOut(duration: 24).repeatForever(autoreverses: true)
         /// Die fokussierte Kachel wächst auf 106 %.
