@@ -364,6 +364,7 @@ public struct SignalCardButtonStyle: ButtonStyle {
         let configuration: Configuration
         @Environment(\.isFocused) private var isFocused
         @Environment(\.cardWarmUp) private var warmUp
+        @Environment(\.cardPress) private var press
         @State private var isHovered = false
 
         var body: some View {
@@ -378,7 +379,10 @@ public struct SignalCardButtonStyle: ButtonStyle {
                 // Was hinter der Kachel liegt, lädt schon, bevor sie gewählt wird: beim Drücken sofort,
                 // bei Fokus erst, wenn er kurz liegen bleibt, damit schnelles Durchwischen nichts anstößt.
                 .onChange(of: configuration.isPressed) { _, pressed in
-                    if pressed { warmUp?() }
+                    if pressed {
+                        warmUp?()
+                        press?()
+                    }
                 }
                 .task(id: active) {
                     guard active, let warmUp else { return }

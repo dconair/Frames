@@ -173,6 +173,7 @@ struct MainView: View {
     @State private var path = NavigationPath()
     @Namespace private var hero
     @Namespace private var focusScope
+    @State private var flight = HeroFlight()
     @Environment(AppModel.self) private var model
 
     var body: some View {
@@ -193,6 +194,10 @@ struct MainView: View {
                     .animation(Signal.Motion.hero, value: path.isEmpty)
                     #if os(tvOS)
                     .focusScope(focusScope)
+                    #endif
+                    #if !os(iOS)
+                    .environment(\.heroFlight, flight)
+                    .overlay { HeroFlightLayer(flight: flight) }
                     #endif
             } else {
                 VStack(spacing: 0) {

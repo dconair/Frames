@@ -11,6 +11,7 @@ import FramesCore
 struct DetailView: View {
     let route: MetaRoute
     @Environment(AppModel.self) private var model
+    @Environment(\.heroFlight) private var flight
     @State private var meta: Meta?
     @State private var failure: String?
     @State private var season: Int?
@@ -126,7 +127,7 @@ struct DetailView: View {
     /// Fernseher, iPad, Mac: das Bild füllt die ganze Fläche. Verläufe von links und unten tragen den Text.
     private var wideBackdrop: some View {
         ZStack {
-            BackdropStage(urls: art.backgrounds)
+            BackdropStage(urls: art.backgrounds, settles: flight?.active?.id != route.id)
                 .modifier(BackdropParallax(depth: depth))
             LinearGradient(
                 stops: [

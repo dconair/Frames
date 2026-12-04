@@ -113,6 +113,8 @@ struct BackdropStage: View {
     let urls: [URL]
     var fitsWidth = false
     var drifts = true
+    /// Fährt beim Öffnen ein Stück zurück. Bleibt aus, wenn die Kachel schon als Bild hereingeflogen ist.
+    var settles = true
     @State private var zoomed = false
     @State private var settled = false
 
@@ -152,7 +154,11 @@ struct BackdropStage: View {
         .ignoresSafeArea()
         .allowsHitTesting(false)
         .onAppear {
-            withAnimation(Signal.Motion.hero) { settled = true }
+            if settles {
+                withAnimation(Signal.Motion.hero) { settled = true }
+            } else {
+                settled = true
+            }
             guard drifts else { return }
             withAnimation(Signal.Motion.drift.delay(1)) { zoomed = true }
         }

@@ -40,6 +40,8 @@ struct TitleLink<Label: View>: View {
     let route: MetaRoute
     @ViewBuilder var label: () -> Label
     @Environment(\.heroScope) private var scope
+    @Environment(\.heroFlight) private var flight
+    @State private var frame = FrameBox()
 
     var body: some View {
         let source = "\(scope)/\(route.id)"
@@ -49,6 +51,19 @@ struct TitleLink<Label: View>: View {
             .buttonStyle(SignalCardButtonStyle())
             .heroSource(id: source)
             .environment(\.cardWarmUp, { Self.warmUp(route) })
+            #if !os(iOS)
+            // Wo die Kachel steht, wird nur mitgeschrieben, nicht gezeichnet. Beim Drücken startet von hier der Flug.
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame.rect = $0 }
+            .environment(\.cardPress, { launch() })
+            #endif
+    }
+
+    private func launch() {
+        guard let flight else { return }
+        let art = route.preview.map(ArtworkChoices.init(meta:))
+            ?? ArtworkChoices(id: route.id, logo: nil, background: nil, poster: nil)
+        let start = SignalAppearance.shared.homeLayout == .landscape && scope != "bibliothek" ? art.landscapes : art.posters
+        flight.launch(id: route.id, rect: frame.rect, start: start, end: art.backgrounds)
     }
 
     /// Holt Bühnenbild, Logo und Cover der Detailseite in den Speicher.

@@ -392,6 +392,8 @@ public enum Signal {
         public static func cascade(_ index: Int) -> Animation {
             Animation.spring(duration: 0.5, bounce: 0.1).delay(Double(index) * 0.035)
         }
+        /// Die Kachel wächst auf Apple TV und Mac zur Detailseite: zügig los, weich aufsetzen.
+        public static let flight = Animation.spring(duration: 0.66, bounce: 0.06)
         /// Langsames Heranfahren an Hintergrundbilder, wie bei Apple TV.
         public static let drift = Animation.easeInOut(duration: 24).repeatForever(autoreverses: true)
         /// Die fokussierte Kachel wächst auf 106 %.
