@@ -12,8 +12,15 @@ enum TestHooks {
     static var setupDemo: Bool { process.arguments.contains("-frames-einrichtung") }
 
     static var transport: any HTTPTransport {
-        setupDemo ? SetupDemoTransport.shared : URLSessionTransport()
+        setupDemo || jellyfinDemo ? SetupDemoTransport.shared : URLSessionTransport()
     }
+
+    /// Ein Jellyfin-Server zum Vorführen ist schon verbunden: Reihen auf Home und Quellen in der Liste.
+    /// Antworten kommen vom Testdienst, Bilder fallen auf Metahub zurück.
+    static var jellyfinDemo: Bool { process.arguments.contains("-frames-jellyfin-demo") }
+
+    /// In der Vorführung steht die Adresse des Testservers schon im Feld.
+    static var demoJellyfinAddress: String { setupDemo ? SetupDemoTransport.jellyfinAddress : "" }
 
     /// In der Vorführung stehen Zugangsdaten und Webtor-Adresse schon in den Feldern, auch am Fernseher.
     static var demoEmail: String { setupDemo ? "du@beispiel.de" : "" }
@@ -100,6 +107,8 @@ enum TestHooks {
     static let demoEmail = ""
     static let demoPassword = ""
     static let demoWebtorAddress = ""
+    static let demoJellyfinAddress = ""
+    static let jellyfinDemo = false
     static let isGuest = false
     static let launchStyle: LaunchStyle? = nil
     static let sampleStreams: [SourcedStream]? = nil

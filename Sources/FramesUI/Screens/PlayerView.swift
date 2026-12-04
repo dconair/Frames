@@ -91,7 +91,7 @@ private struct PlayerStage: View {
     }
 
     private enum FocusTarget: Hashable {
-        case surface, tracks, xray, episodes, segmentSkip, nextEpisode
+        case surface, tracks, xray, episodes, segmentSkip, segmentWatch, nextEpisode
     }
 
     var body: some View {
@@ -175,7 +175,7 @@ private struct PlayerStage: View {
             // Wer schon auf einer Taste unten steht, behält seinen Fokus.
             if segment != nil, panel == nil, focus == .surface || focus == nil {
                 focusSoon(.segmentSkip)
-            } else if segment == nil, focus == .segmentSkip {
+            } else if segment == nil, focus == .segmentSkip || focus == .segmentWatch {
                 focus = .surface
             }
         }
@@ -527,6 +527,39 @@ private struct PlayerStage: View {
                 .focused($focus, equals: .nextEpisode)
                 .transition(.move(edge: .trailing).combined(with: .opacity))
             } else if let segment = flow.activeSkip, panel == nil {
+                HStack(spacing: Signal.Control.spacing) {
+                    // Während der Verlauf läuft: wer den Abschnitt doch sehen will, bleibt mit „Ansehen“ drin.
+                    if flow.skipProgress != nil {
+                        Button("ANSEHEN") {
+                            flow.watchSegment()
+                            focusSoon(.segmentSkip)
+                        }
+                        .buttonStyle(SignalButtonStyle(.secondary))
+                        .shadow(color: .black.opacity(0.6), radius: 18, y: 8)
+                        .accessibilityIdentifier("segment-watch")
+                        .focused($focus, equals: .segmentWatch)
+                        #if os(tvOS)
+                        .onMoveCommand { direction in
+                            if direction == .right { focus = .segmentSkip }
+                        }
+                        #endif
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                    }
+                    skipButton(segment)
+                }
+                .animation(Signal.Motion.sheet, value: flow.skipProgress == nil)
+                .transition(.move(edge: .trailing).combined(with: .opacity))
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+        .padding(.horizontal, max(20, Signal.pt(80)))
+        .padding(.bottom, controlsVisible ? Signal.pt(250) : max(24, Signal.pt(80)))
+        .animation(Signal.Motion.sheet, value: controlsVisible)
+        .animation(Signal.Motion.sheet, value: flow.activeSkip)
+        .animation(Signal.Motion.sheet, value: flow.card)
+    }
+
+    private func skipButton(_ segment: MediaSegment) -> some View {
                 SkipSegmentButton(segment: segment, progress: flow.skipProgress) {
                     flow.skip(segment)
                     focus = .surface
@@ -535,6 +568,7 @@ private struct PlayerStage: View {
                 #if os(tvOS)
                 .onMoveCommand { direction in
                     switch direction {
+                    case .left where flow.skipProgress != nil: focus = .segmentWatch
                     case .left: skip(.backward)
                     case .right: skip(.forward)
                     case .down:
@@ -547,15 +581,6 @@ private struct PlayerStage: View {
                     }
                 }
                 #endif
-                .transition(.move(edge: .trailing).combined(with: .opacity))
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-        .padding(.horizontal, max(20, Signal.pt(80)))
-        .padding(.bottom, controlsVisible ? Signal.pt(250) : max(24, Signal.pt(80)))
-        .animation(Signal.Motion.sheet, value: controlsVisible)
-        .animation(Signal.Motion.sheet, value: flow.activeSkip)
-        .animation(Signal.Motion.sheet, value: flow.card)
     }
 
     private func showControls() {
@@ -571,7 +596,7 @@ private struct PlayerStage: View {
             guard !Task.isCancelled, session.isPlaying, panel == nil, session.scrubTime == nil else { return }
             controlsVisible = false
             // Taste und Karte bleiben stehen, wenn die Bedienung verschwindet, ihr Fokus also auch.
-            if focus != .segmentSkip, focus != .nextEpisode { focus = .surface }
+            if focus != .segmentSkip, focus != .segmentWatch, focus != .nextEpisode { focus = .surface }
         }
     }
 }

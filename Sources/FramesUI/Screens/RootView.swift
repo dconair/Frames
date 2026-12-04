@@ -168,20 +168,25 @@ enum CompactTab: String, CaseIterable, Identifiable {
 /// Seitenleiste links auf Fernseher, iPad und Mac. Auf schmalen Geräten eine Leiste unten.
 struct MainView: View {
     @State private var section: AppSection = .home
+    /// Was im Bereich geöffnet ist. Auf breiten Geräten weicht die Seitenleiste, sobald eine Detailseite offen ist:
+    /// So steht das Hintergrundbild über die ganze Breite und wird nicht beschnitten.
+    @State private var path = NavigationPath()
+    @Namespace private var hero
     @Environment(AppModel.self) private var model
 
     var body: some View {
         GeometryReader { proxy in
             if proxy.size.width >= 700 {
                 HStack(spacing: 0) {
-                    if !model.isPlayerActive {
+                    if !model.isPlayerActive, path.isEmpty {
                         Sidebar(section: $section)
                             .frame(width: Signal.pt(280) + 40)
-                            .transition(.move(edge: .leading))
+                            .transition(.move(edge: .leading).combined(with: .opacity))
                     }
                     content(compact: false)
                 }
                 .animation(Signal.Motion.sheet, value: model.isPlayerActive)
+                .animation(Signal.Motion.hero, value: path.isEmpty)
             } else {
                 VStack(spacing: 0) {
                     content(compact: true)
@@ -195,7 +200,7 @@ struct MainView: View {
 
     private func content(compact: Bool) -> some View {
         let segments = compact ? CompactTab(section).segments : []
-        return NavigationStack {
+        return NavigationStack(path: $path) {
             VStack(spacing: 0) {
                 if !segments.isEmpty {
                     SignalSegments(segments, selection: $section)
@@ -218,6 +223,8 @@ struct MainView: View {
         }
         // Jeder Bereich bekommt seinen eigenen Verlauf.
         .id(section)
+        .onChange(of: section) { _, _ in path = NavigationPath() }
+        .environment(\.heroNamespace, hero)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Signal.Palette.background)
         #if os(tvOS) || os(macOS)
