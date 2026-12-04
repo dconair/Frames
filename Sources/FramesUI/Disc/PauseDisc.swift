@@ -36,7 +36,8 @@ extension PlayerRoute {
             cast: item.cast.isEmpty ? (meta?.cast ?? []) : item.cast,
             directors: meta?.directors ?? [],
             poster: item.poster.flatMap(URL.init(string:)) ?? meta?.poster,
-            logo: meta?.logo
+            logo: meta?.logo,
+            backdrop: meta?.background
         )
     }
 }
@@ -80,7 +81,7 @@ struct PauseScreensaver: View {
         VStack(alignment: .leading, spacing: Signal.pt(14)) {
             SignalEyebrow("Pausiert")
             DiscHeadline(label: label)
-            if let subtitle {
+            if let subtitle, subtitle != label.year {
                 Text(subtitle.uppercased())
                     .font(.signalMono(20, .medium))
                     .foregroundStyle(Signal.Palette.textMuted)

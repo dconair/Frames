@@ -76,7 +76,12 @@ public final class AppModel {
             settings.autoSkipDelay = .five
         }
         #if DEBUG
-        if let style = TestHooks.discStyle { settings.pauseDisc = style }
+        if let style = TestHooks.discStyle {
+            settings.pauseDisc = style
+        } else if TestHooks.video != nil {
+            // Die übrigen Player-Tests pausieren und erwarten danach die Bedienung, nicht das Ruhebild.
+            settings.pauseDisc = .off
+        }
         if let print = TestHooks.discPrint { settings.discPrint = print }
         if let style = TestHooks.logoStyle { settings.logoStyle = style }
         #endif

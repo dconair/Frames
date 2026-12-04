@@ -979,77 +979,50 @@ final class FramesUITests: XCTestCase {
         }
     }
 
-    /// Einstellungen › Logos und Disc mit der Vorschau, dann ein paar Wechsel.
+    /// Einstellungen › Logos und Disc mit der Vorschau, einmal mit den Vorgaben und dann mit anderen Varianten.
     func testLogoDiscEinstellungen() {
-        let app = XCUIApplication()
-        app.launchArguments = ["-frames-gast", "-frames-start", "stapel"]
-        app.launch()
-        XCTAssertTrue(waitForContent(in: app, seconds: 60), "Home ist nicht erschienen.")
-        guard openSection("Einstellungen", in: app) else {
-            XCTFail("Einstellungen nicht erreicht")
-            return
-        }
-        sleep(2)
-        let preview = app.descendants(matching: .any)["logo-disc-vorschau"].firstMatch
-        let logoLabels = ["SCHATTEN", "KONTUR", "SCHLEIER", "GLAS", "AUTO"]
-        #if os(tvOS)
-        let remote = XCUIRemote.shared
-        for _ in 0..<3 where sections.contains(focusedLabel(in: app)) {
-            remote.press(.right)
-            usleep(600_000)
-        }
-        for _ in 0..<40 where !logoLabels.contains(focusedLabel(in: app)) {
-            remote.press(.down)
-            usleep(400_000)
-        }
-        print("FRAMES-UI Logo-Einstellungen Fokus: \(focusedLabel(in: app))")
-        sleep(3)
-        snap("72-1-Einstellungen")
-        for target in ["GLAS", "KONTUR"] {
-            for _ in 0..<6 where focusedLabel(in: app) != target {
-                let here = logoLabels.firstIndex(of: focusedLabel(in: app)) ?? 0
-                remote.press(logoLabels.firstIndex(of: target)! > here ? .right : .left)
-                usleep(400_000)
+        let variants: [[String]] = [[], ["-frames-logo", "glass", "-frames-disc-print", "data"], ["-frames-logo", "outline"]]
+        for (number, extra) in variants.enumerated() {
+            let app = XCUIApplication()
+            app.launchArguments = ["-frames-gast", "-frames-start", "stapel"] + extra
+            app.launch()
+            XCTAssertTrue(waitForContent(in: app, seconds: 60), "Home ist nicht erschienen.")
+            guard openSection("Einstellungen", in: app) else {
+                XCTFail("Einstellungen nicht erreicht")
+                return
             }
-            remote.press(.select)
-            sleep(3)
-            snap("72-2-Logo-\(target)")
+            sleep(2)
+            let preview = app.descendants(matching: .any)["logo-disc-vorschau"].firstMatch
+            let height = app.frame.height
+            func inView() -> Bool {
+                preview.exists && preview.frame.minY > height * 0.05 && preview.frame.minY < height * 0.45
+            }
+            #if os(tvOS)
+            let remote = XCUIRemote.shared
+            for _ in 0..<3 where sections.contains(focusedLabel(in: app)) {
+                remote.press(.right)
+                usleep(600_000)
+            }
+            for _ in 0..<40 where !inView() {
+                remote.press(.down)
+                usleep(500_000)
+            }
+            #else
+            for _ in 0..<12 where !inView() {
+                if preview.exists, preview.frame.minY < height * 0.05 {
+                    app.swipeDown(velocity: .slow)
+                } else {
+                    app.swipeUp(velocity: .slow)
+                }
+                usleep(600_000)
+            }
+            #endif
+            print("FRAMES-UI Logo-Einstellungen \(extra) Vorschau sichtbar=\(inView()) \(preview.frame)")
+            sleep(4)
+            snap("72-\(number)-Einstellungen")
+            note("Logo-Einstellungen", texts(in: app))
+            app.terminate()
         }
-        let prints = ["COVER", "DATENSEITE", "ECHTE DISC"]
-        for _ in 0..<6 where !prints.contains(focusedLabel(in: app)) {
-            remote.press(.down)
-            usleep(400_000)
-        }
-        for _ in 0..<4 where focusedLabel(in: app) != "DATENSEITE" {
-            remote.press(.right)
-            usleep(400_000)
-        }
-        remote.press(.select)
-        sleep(3)
-        snap("72-3-Datenseite")
-        #else
-        for _ in 0..<10 where !(preview.exists && preview.isHittable) {
-            app.swipeUp()
-            usleep(600_000)
-        }
-        sleep(3)
-        snap("72-1-Einstellungen")
-        for target in ["GLAS", "KONTUR"] {
-            let button = app.buttons[target].firstMatch
-            if button.exists { button.tap() }
-            sleep(3)
-            snap("72-2-Logo-\(target)")
-        }
-        app.swipeUp()
-        sleep(1)
-        let data = app.buttons["DATENSEITE"].firstMatch
-        if data.exists { data.tap() }
-        sleep(1)
-        app.swipeDown()
-        sleep(2)
-        snap("72-3-Datenseite")
-        #endif
-        note("Logo-Einstellungen", texts(in: app))
     }
 
     private func wait(for text: String, in status: XCUIElement, seconds: Int) -> Bool {

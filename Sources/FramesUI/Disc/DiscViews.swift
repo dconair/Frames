@@ -240,7 +240,10 @@ private struct CaseFace: View {
     private var cover: some View {
         ZStack {
             Color(hex: 0x15120F)
+            // Fester Rahmen: ein füllendes Bild würde sonst den Stapel größer machen und unten Text abschneiden.
             QuietImage(url: label.poster)
+                .frame(width: 254, height: 304)
+                .clipped()
             LinearGradient(
                 stops: [
                     .init(color: .black.opacity(0.35), location: 0), .init(color: .clear, location: 0.2),
@@ -260,7 +263,10 @@ private struct CaseFace: View {
                         .padding(.horizontal, 10)
                 }
                 Spacer(minLength: 0)
-                DiscTitle(label: label, maxWidth: 210, maxHeight: 62, fontSize: 24)
+                // Das Poster trägt seinen Titel schon. Ohne Poster steht das Logo da.
+                if label.poster == nil {
+                    DiscTitle(label: label, maxWidth: 210, maxHeight: 62, fontSize: 24)
+                }
                 if let line = label.seasonLine {
                     Text(line).font(DiscFont.sans(9, .medium)).tracking(3).padding(.top, 5)
                 }
@@ -280,6 +286,7 @@ private struct CaseFace: View {
                     .lineSpacing(0.5)
                     .multilineTextAlignment(.center)
                     .lineLimit(5)
+                    .minimumScaleFactor(0.8)
                     .foregroundStyle(.white.opacity(0.82))
                     .padding(.top, 10)
                     .padding(.horizontal, 18)
@@ -308,7 +315,9 @@ private struct CaseFace: View {
                 .padding(.bottom, 7)
             }
             .foregroundStyle(.white)
+            .frame(width: 254, height: 304)
         }
+        .frame(width: 254, height: 304)
     }
 
     private var specLine: String {
@@ -486,9 +495,15 @@ private struct DiscFace: View {
         ZStack {
             ZStack {
                 Color(hex: 0x15120F)
-                QuietImage(url: label.poster)
-                    .frame(width: 300, height: 450)
-                    .offset(y: 30)
+                if let backdrop = label.backdrop {
+                    QuietImage(url: backdrop)
+                        .frame(width: 300, height: 300)
+                        .clipped()
+                } else {
+                    QuietImage(url: label.poster)
+                        .frame(width: 300, height: 450)
+                        .offset(y: 30)
+                }
                 RadialGradient(colors: [.clear, .black.opacity(0.5)], center: .center, startRadius: 50, endRadius: 150)
                 LinearGradient(
                     stops: [.init(color: .clear, location: 0.55), .init(color: Color(hex: 0x0B0806, opacity: 0.62), location: 0.72)],
@@ -521,12 +536,12 @@ private struct DiscFace: View {
                     Text("\(minutes) MIN").font(DiscFont.mono(7.2)).foregroundStyle(.white)
                 }
             }
-            .position(x: 150, y: 205)
+            .position(x: 150, y: 222)
 
             Text(look.format)
                 .font(DiscFont.mono(5.4))
                 .foregroundStyle(.white.opacity(0.85))
-                .position(x: 150, y: 224)
+                .position(x: 150, y: 240)
             if let director = label.director {
                 Text("EIN FILM VON \(director.uppercased())")
                     .font(DiscFont.condensed(6.2, .medium))
@@ -534,7 +549,7 @@ private struct DiscFace: View {
                     .foregroundStyle(.white.opacity(0.85))
                     .lineLimit(1)
                     .frame(width: 170)
-                    .position(x: 150, y: 235)
+                    .position(x: 150, y: 251)
             }
             CurvedText(
                 text: "© \(label.year ?? "") \(label.studio?.uppercased() ?? "") · ALLE RECHTE VORBEHALTEN · KOPIEREN UND VERLEIHEN UNTERSAGT",

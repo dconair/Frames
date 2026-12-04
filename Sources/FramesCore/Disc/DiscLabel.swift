@@ -51,6 +51,8 @@ public struct DiscLabel: Sendable, Hashable {
     public var credits: [Credit]
     public var poster: URL?
     public var logo: URL?
+    /// Szenenbild ohne Schrift. Darauf steht der Aufdruck der Disc, damit der Titel nicht doppelt erscheint.
+    public var backdrop: URL?
     /// Eingescanntes Disc-Bild von fanart.tv, rund mit durchsichtigem Loch.
     public var discArt: URL?
     /// Welche Quellen beigetragen haben, in dieser Reihenfolge.
@@ -59,7 +61,8 @@ public struct DiscLabel: Sendable, Hashable {
     public init(
         title: String, season: Int? = nil, year: String? = nil, runtimeMinutes: Int? = nil, rating: String? = nil,
         studio: String? = nil, tagline: String? = nil, cast: [String] = [], director: String? = nil,
-        credits: [Credit] = [], poster: URL? = nil, logo: URL? = nil, discArt: URL? = nil, sources: [String] = []
+        credits: [Credit] = [], poster: URL? = nil, logo: URL? = nil, backdrop: URL? = nil, discArt: URL? = nil,
+        sources: [String] = []
     ) {
         self.title = title
         self.season = season
@@ -73,6 +76,7 @@ public struct DiscLabel: Sendable, Hashable {
         self.credits = credits
         self.poster = poster
         self.logo = logo
+        self.backdrop = backdrop
         self.discArt = discArt
         self.sources = sources
     }
@@ -95,6 +99,7 @@ public struct DiscLabel: Sendable, Hashable {
         take(\.director)
         take(\.poster)
         take(\.logo)
+        take(\.backdrop)
         take(\.discArt)
         if copy.cast.isEmpty, !other.cast.isEmpty {
             copy.cast = other.cast
@@ -142,10 +147,11 @@ public struct DiscRequest: Sendable, Hashable {
     public var directors: [String]
     public var poster: URL?
     public var logo: URL?
+    public var backdrop: URL?
 
     public init(
         metaId: String, isSeries: Bool, title: String, season: Int? = nil, year: String? = nil, runtime: String? = nil,
-        cast: [String] = [], directors: [String] = [], poster: URL? = nil, logo: URL? = nil
+        cast: [String] = [], directors: [String] = [], poster: URL? = nil, logo: URL? = nil, backdrop: URL? = nil
     ) {
         self.metaId = metaId
         self.isSeries = isSeries
@@ -157,17 +163,18 @@ public struct DiscRequest: Sendable, Hashable {
         self.directors = directors
         self.poster = poster
         self.logo = logo
+        self.backdrop = backdrop
     }
 
     var imdbID: String? { Artwork.imdbID(from: metaId) }
 
     /// Was das Addon und Metahub schon mitbringen, ganz ohne Anfrage.
     public var base: DiscLabel {
-        let art = Artwork.basic(id: metaId, logo: logo, background: nil, poster: poster)
+        let art = Artwork.basic(id: metaId, logo: logo, background: backdrop, poster: poster)
         return DiscLabel(
             title: title, season: season, year: year.map { String($0.prefix(4)) },
             runtimeMinutes: DiscLabel.minutes(from: runtime), cast: Array(cast.prefix(4)),
-            director: directors.first, poster: art.poster, logo: art.logo, sources: ["Addon"]
+            director: directors.first, poster: art.poster, logo: art.logo, backdrop: art.background, sources: ["Addon"]
         )
     }
 }
@@ -216,6 +223,7 @@ public actor DiscLabelService {
             // TMDB kennt Staffelposter und deutsche Logos: die gehen vor die Angaben des Addons.
             if request.season != nil, let poster = fromTMDB.poster { label.poster = poster }
             if let logo = fromTMDB.logo { label.logo = logo }
+            if let backdrop = fromTMDB.backdrop { label.backdrop = backdrop }
             label = label.filling(from: fromTMDB, source: "TMDB")
         }
         if let fromWiki { label = label.filling(from: fromWiki, source: "Wikidata") }
@@ -340,6 +348,7 @@ struct TMDBDiscSource: Sendable {
             let art = TMDBArtwork.pick(images, language: language)
             label.poster = art.poster
             label.logo = art.logo
+            label.backdrop = art.background
         }
         if label.poster == nil, let path = json["poster_path"] as? String {
             label.poster = URL(string: TMDBArtwork.imageBase + "w500" + path)

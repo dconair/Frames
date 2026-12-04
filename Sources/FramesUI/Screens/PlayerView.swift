@@ -291,8 +291,9 @@ private struct PlayerStage: View {
         #if os(tvOS)
         .onMoveCommand { direction in
             if resting {
+                // Seitwärts weckt nur, damit kein Sprung passiert. Hoch und runter wirken wie gewohnt.
                 wake()
-                return
+                if direction == .left || direction == .right { return }
             }
             switch direction {
             case .left: skip(.backward)
@@ -697,7 +698,9 @@ private struct PlayerStage: View {
             try? await Task.sleep(for: .seconds(restsLater ? model.settings.screensaverDelay.seconds : 4))
             guard !Task.isCancelled, panel == nil, session.scrubTime == nil else { return }
             if restsLater {
-                guard isPausedOnPicture, pauseStyle == .screensaver, flow.card == nil, disc.label != nil else { return }
+                // Nicht, solange eine Taste zum Überspringen oder die nächste Folge wartet oder der Fokus auf einer Taste liegt.
+                guard isPausedOnPicture, pauseStyle == .screensaver, flow.card == nil, flow.activeSkip == nil,
+                      focus == .surface || focus == nil, disc.label != nil else { return }
                 resting = true
                 controlsVisible = false
                 focus = .surface
