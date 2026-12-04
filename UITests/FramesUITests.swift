@@ -992,10 +992,19 @@ final class FramesUITests: XCTestCase {
         for _ in 0..<5 where !status.label.contains("spielt=false") {
             let pause = app.buttons["PAUSE"].firstMatch
             if pause.exists, pause.isHittable {
-                let frame = pause.frame
-                app.coordinate(withNormalizedOffset: .zero)
-                    .withOffset(CGVector(dx: frame.midX, dy: frame.midY))
-                    .tap()
+                // Blendet sich die Bedienung genau jetzt aus, scheitert das Lesen der Stelle. Das ist kein Fehler
+                // der App: dann gibt es eben einen Versuch mehr.
+                var frame = CGRect.zero
+                let options = XCTExpectedFailure.Options()
+                options.isStrict = false
+                XCTExpectFailure("Die Bedienung kann sich gerade ausblenden.", options: options) {
+                    frame = pause.frame
+                }
+                if frame.width > 0 {
+                    app.coordinate(withNormalizedOffset: .zero)
+                        .withOffset(CGVector(dx: frame.midX, dy: frame.midY))
+                        .tap()
+                }
             } else {
                 app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)).tap()
             }
