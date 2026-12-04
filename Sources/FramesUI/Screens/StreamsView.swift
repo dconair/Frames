@@ -74,6 +74,11 @@ struct StreamsView: View {
                                     }
                                     .buttonStyle(SignalCardButtonStyle(radius: 8, grows: false))
                                     .focused($firstRowFocused, when: position == 0)
+                                    .cascade(position)
+                                    .transition(.asymmetric(
+                                        insertion: .identity,
+                                        removal: .opacity.combined(with: .scale(scale: 0.97))
+                                    ))
                                 }
                             }
                         }
@@ -84,7 +89,8 @@ struct StreamsView: View {
                         }
                     }
                 } else {
-                    SignalNotice("Quellen werden abgefragt", isLoading: true)
+                    StreamSkeleton()
+                        .transition(.opacity)
                 }
             }
             .padding(.horizontal, PageInsets.horizontal)
@@ -92,6 +98,7 @@ struct StreamsView: View {
             .padding(.bottom, PageInsets.bottom)
         }
         .scrollIndicators(.hidden)
+        .background(alignment: .top) { backdrop }
         .signalPage()
         .task(id: route) {
             guard playable == nil else { return }
@@ -103,7 +110,8 @@ struct StreamsView: View {
                 all = await model.streams(type: route.item.type, id: route.item.videoId, name: route.item.name, year: route.item.year)
             }
             let ranked = StreamRanker.ranked(all, preferences: model.settings)
-            withAnimation(Signal.Motion.sheet) {
+            // Die Zeilen bringen ihre eigene Bewegung mit (siehe `cascade`), hier wechselt nur der Platzhalter.
+            withAnimation(Signal.Motion.appear) {
                 hiddenCount = all.count - ranked.count
                 playable = ranked
             }
@@ -113,6 +121,28 @@ struct StreamsView: View {
             try? await Task.sleep(for: .milliseconds(150))
             firstRowFocused = true
             #endif
+        }
+    }
+
+    /// Das Bühnenbild der Detailseite läuft oben weiter und verläuft in den Grund. Es liegt schon im Speicher,
+    /// steht also ab dem ersten Bild da.
+    @ViewBuilder
+    private var backdrop: some View {
+        if let url = route.item.backdrop {
+            ChainedImage(urls: [url], size: .backdrop, develops: false) { Color.clear }
+                .frame(maxWidth: .infinity)
+                .frame(height: Signal.pt(560))
+                .clipped()
+                .opacity(0.45)
+                .overlay {
+                    LinearGradient(
+                        colors: [Signal.Palette.background.opacity(0.2), Signal.Palette.background],
+                        startPoint: .top, endPoint: .bottom
+                    )
+                }
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
     }
 
@@ -354,7 +384,67 @@ private struct StreamRow: View {
     }
 }
 
+/// Platzhalter in Form der Zeilen, solange die Addons antworten. Ein Lichtstreif läuft darüber,
+/// die Seite steht schon in ihrer Form da und springt nicht, wenn die Quellen kommen.
+private struct StreamSkeleton: View {
+    @State private var sweep = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Signal.pt(10)) {
+            Text("QUELLEN WERDEN ABGEFRAGT")
+                .font(.signalMono(15))
+                .foregroundStyle(Signal.Palette.textMuted)
+                .padding(.bottom, Signal.pt(8))
+            ForEach(0..<5, id: \.self) { row in
+                HStack(spacing: Signal.pt(20)) {
+                    VStack(alignment: .leading, spacing: Signal.pt(10)) {
+                        bar(width: Signal.pt(row % 2 == 0 ? 220 : 180), height: Signal.pt(22))
+                        bar(width: Signal.pt(row % 2 == 0 ? 420 : 360), height: Signal.pt(14))
+                    }
+                    Spacer(minLength: 0)
+                    HStack(spacing: Signal.pt(8)) {
+                        ForEach(0..<3, id: \.self) { _ in bar(width: Signal.pt(64), height: Signal.pt(26)) }
+                    }
+                }
+                .padding(.horizontal, Signal.pt(24))
+                .frame(maxWidth: .infinity, minHeight: max(56, Signal.pt(92)), alignment: .leading)
+                .signalPanel()
+                .opacity(1 - Double(row) * 0.16)
+            }
+        }
+        .overlay {
+            GeometryReader { proxy in
+                LinearGradient(
+                    colors: [.clear, Color.white.opacity(0.07), .clear],
+                    startPoint: .leading, endPoint: .trailing
+                )
+                .frame(width: proxy.size.width * 0.5)
+                .offset(x: sweep ? proxy.size.width : -proxy.size.width * 0.5)
+            }
+            .allowsHitTesting(false)
+        }
+        .clipped()
+        .onAppear {
+            withAnimation(.easeInOut(duration: 1.3).repeatForever(autoreverses: false)) { sweep = true }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Quellen werden abgefragt")
+    }
+
+    private func bar(width: CGFloat, height: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: 3, style: .continuous)
+            .fill(Signal.Palette.textMuted.opacity(0.18))
+            .frame(width: width, height: height)
+    }
+}
+
 private extension View {
+    /// Zeilen laufen nacheinander von unten ein, jede 35 ms nach der vorigen. Nur die ersten, die man sieht;
+    /// was erst beim Scrollen auftaucht, steht sofort da.
+    func cascade(_ position: Int) -> some View {
+        modifier(Cascade(position: position))
+    }
+
     /// Bindet den Fokus nur an die Zeile, für die die Bedingung gilt.
     @ViewBuilder
     func focused(_ binding: FocusState<Bool>.Binding, when condition: Bool) -> some View {
@@ -363,6 +453,25 @@ private extension View {
         } else {
             self
         }
+    }
+}
+private struct Cascade: ViewModifier {
+    let position: Int
+    @State private var shown: Bool
+
+    init(position: Int) {
+        self.position = position
+        _shown = State(initialValue: position >= 12)
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(shown ? 1 : 0)
+            .animation(Signal.Motion.entranceFade(position).speed(1.3), value: shown)
+            .offset(y: shown ? 0 : Signal.pt(30))
+            .scaleEffect(shown ? 1 : 0.98, anchor: .top)
+            .animation(Signal.Motion.cascade(position), value: shown)
+            .onAppear { shown = true }
     }
 }
 #endif

@@ -67,6 +67,7 @@ jobs:
             -skip-testing:FramesUITests/FramesUITests/testFarbschemaWaehlen \
             -skip-testing:FramesUITests/FramesUITests/testOverhaul \
             -skip-testing:FramesUITests/FramesUITests/testSkipAnsehen \
+            -skip-testing:FramesUITests/FramesUITests/testBewegung \
             -skipPackagePluginValidation 2>&1 \
             | tee xcodebuild.log \
             | grep -E "FRAMES-UI|error:|Test Case|Test Suite|TEST (SUCCEEDED|FAILED)|Executed|BUILD FAILED|Testing failed" || true

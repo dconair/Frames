@@ -49,35 +49,17 @@ struct ArtworkChoices: Hashable, Sendable {
 /// erreichbar ist, antwortet oft gar nicht statt mit einem Fehler; ohne Frist bliebe die Fläche dann leer.
 let artworkPatience: Duration = .seconds(6)
 
-/// Lädt die erste Adresse der Liste, die ein Bild liefert, und blendet es weich ein.
+/// Lädt die erste Adresse der Liste, die ein Bild liefert. Liegt das Bild schon im Speicher, steht es sofort da,
+/// sonst wird es beim Erscheinen scharf (siehe `PipelineImage`).
 struct ChainedImage<Placeholder: View>: View {
     let urls: [URL]
     var contentMode: ContentMode = .fill
+    var size: ImagePipeline.Size = .poster
+    var develops = true
     @ViewBuilder var placeholder: () -> Placeholder
-    @State private var index = 0
 
     var body: some View {
-        let current = index < urls.count ? urls[index] : nil
-        AsyncImage(url: current, transaction: Transaction(animation: Signal.Motion.appear)) { phase in
-            switch phase {
-            case .success(let image):
-                image.resizable().aspectRatio(contentMode: contentMode)
-                    .transition(.opacity)
-            case .failure:
-                placeholder()
-                    .task(id: current) {
-                        if index < urls.count { index += 1 }
-                    }
-            default:
-                placeholder()
-                    .task(id: current) {
-                        try? await Task.sleep(for: artworkPatience)
-                        guard !Task.isCancelled, let current, index < urls.count, urls[index] == current else { return }
-                        index += 1
-                    }
-            }
-        }
-        .onChange(of: urls) { _, _ in index = 0 }
+        PipelineImage(urls: urls, size: size, contentMode: contentMode, develops: develops, placeholder: placeholder)
     }
 }
 
@@ -90,7 +72,6 @@ struct TitleLogo: View {
     var maxHeight: CGFloat
     var alignment: Alignment = .leading
     var fontSize: CGFloat = 96
-    @State private var index = 0
     @State private var gaveUp = false
 
     var body: some View {
@@ -98,35 +79,17 @@ struct TitleLogo: View {
             if gaveUp || urls.isEmpty {
                 fallback
             } else {
-                let url = urls[min(index, urls.count - 1)]
-                AsyncImage(url: url, transaction: Transaction(animation: Signal.Motion.appear)) { phase in
-                    switch phase {
-                    case .success(let image):
-                        image.resizable().aspectRatio(contentMode: .fit)
-                            .shadow(color: .black.opacity(0.55), radius: 18, y: 6)
-                            .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: alignment.unitPoint)))
-                    case .failure:
-                        Color.clear.task(id: url) {
-                            if index + 1 < urls.count { index += 1 } else { gaveUp = true }
-                        }
-                    default:
-                        Color.clear.task(id: url) {
-                            try? await Task.sleep(for: artworkPatience)
-                            guard !Task.isCancelled, urls.indices.contains(index), urls[index] == url else { return }
-                            if index + 1 < urls.count { index += 1 } else { gaveUp = true }
-                        }
-                    }
+                PipelineImage(urls: urls, size: .card, contentMode: .fit, onFailure: { withAnimation(Signal.Motion.appear) { gaveUp = true } }) {
+                    Color.clear
                 }
+                .shadow(color: .black.opacity(0.55), radius: 18, y: 6)
                 .frame(maxWidth: maxWidth, maxHeight: maxHeight, alignment: alignment)
                 .frame(height: maxHeight, alignment: alignment.vertical == .top ? .top : .bottom)
             }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
-        .onChange(of: urls) { _, _ in
-            index = 0
-            gaveUp = false
-        }
+        .onChange(of: urls) { _, _ in gaveUp = false }
     }
 
     private var fallback: some View {
@@ -143,14 +106,6 @@ struct TitleLogo: View {
     }
 }
 
-private extension Alignment {
-    var unitPoint: UnitPoint {
-        if horizontal == .center { return .bottom }
-        if horizontal == .trailing { return .bottomTrailing }
-        return .bottomLeading
-    }
-}
-
 /// Bühne hinter Detailseite und Home-Bühne: das Bild füllt die Fläche, fährt langsam heran
 /// und läuft über Verläufe in den Grund aus. Bei `fitsWidth` wird es nie beschnitten, sondern in voller
 /// Breite gezeigt; darunter setzt eine verschwommene Kopie das Bild fort, damit keine harte Kante entsteht.
@@ -159,7 +114,7 @@ struct BackdropStage: View {
     var fitsWidth = false
     var drifts = true
     @State private var zoomed = false
-    @State private var appeared = false
+    @State private var settled = false
 
     var body: some View {
         GeometryReader { proxy in
@@ -167,12 +122,13 @@ struct BackdropStage: View {
                 Signal.Palette.background
                 if fitsWidth {
                     // Unscharfe Kopie füllt die Höhe, das scharfe Bild liegt in voller Breite oben.
-                    ChainedImage(urls: urls) { Color.clear }
+                    // Die Kopie kommt in kleiner Stufe: Die Unschärfe verdeckt das, und sie kostet kaum etwas.
+                    ChainedImage(urls: urls, size: .blur, develops: false) { Color.clear }
                         .frame(width: proxy.size.width, height: proxy.size.height)
                         .blur(radius: 40)
                         .opacity(0.55)
                         .clipped()
-                    ChainedImage(urls: urls, contentMode: .fit) { Color.clear }
+                    ChainedImage(urls: urls, contentMode: .fit, size: .backdrop, develops: false) { Color.clear }
                         .frame(width: proxy.size.width, height: proxy.size.width * 9 / 16)
                         .scaleEffect(zoomed ? 1.05 : 1, anchor: .center)
                         .mask {
@@ -182,22 +138,23 @@ struct BackdropStage: View {
                             )
                         }
                 } else {
-                    ChainedImage(urls: urls) { Color.clear }
+                    ChainedImage(urls: urls, size: .backdrop, develops: false) { Color.clear }
                         .frame(width: proxy.size.width, height: proxy.size.height)
                         .scaleEffect(zoomed ? 1.06 : 1, anchor: .topTrailing)
                         .clipped()
                 }
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
-            .opacity(appeared ? 1 : 0)
-            .scaleEffect(appeared ? 1 : 1.04)
+            // Beim Öffnen fährt die Kamera ein Stück zurück: Das Bild kommt etwas zu nah herein und setzt sich.
+            .scaleEffect(settled ? 1 : 1.08)
+            .clipped()
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)
         .onAppear {
-            withAnimation(Signal.Motion.hero) { appeared = true }
+            withAnimation(Signal.Motion.hero) { settled = true }
             guard drifts else { return }
-            withAnimation(Signal.Motion.drift) { zoomed = true }
+            withAnimation(Signal.Motion.drift.delay(1)) { zoomed = true }
         }
     }
 }

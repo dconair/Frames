@@ -177,16 +177,19 @@ struct MainView: View {
     var body: some View {
         GeometryReader { proxy in
             if proxy.size.width >= 700 {
-                HStack(spacing: 0) {
-                    if !model.isPlayerActive, path.isEmpty {
-                        Sidebar(section: $section)
-                            .frame(width: Signal.pt(280) + 40)
-                            .transition(.move(edge: .leading).combined(with: .opacity))
+                // Die Seitenleiste liegt über dem Inhalt, statt ihm Platz wegzunehmen. Öffnet sich eine Detailseite,
+                // gleitet sie nur hinaus; der Inhalt muss sich nicht mitten im Übergang neu anordnen.
+                // Die Startseite eines Bereichs hält dafür links den Platz der Leiste frei.
+                content(compact: false)
+                    .overlay(alignment: .leading) {
+                        if !model.isPlayerActive, path.isEmpty {
+                            Sidebar(section: $section)
+                                .frame(width: Self.sidebarWidth)
+                                .transition(.move(edge: .leading))
+                        }
                     }
-                    content(compact: false)
-                }
-                .animation(Signal.Motion.sheet, value: model.isPlayerActive)
-                .animation(Signal.Motion.hero, value: path.isEmpty)
+                    .animation(Signal.Motion.sheet, value: model.isPlayerActive)
+                    .animation(Signal.Motion.hero, value: path.isEmpty)
             } else {
                 VStack(spacing: 0) {
                     content(compact: true)
@@ -197,6 +200,8 @@ struct MainView: View {
             }
         }
     }
+
+    static var sidebarWidth: CGFloat { Signal.pt(280) + 40 }
 
     private func content(compact: Bool) -> some View {
         let segments = compact ? CompactTab(section).segments : []
@@ -219,6 +224,7 @@ struct MainView: View {
                 }
             }
             .background(Signal.Palette.background)
+            .padding(.leading, compact ? 0 : Self.sidebarWidth)
             .framesDestinations()
         }
         // Jeder Bereich bekommt seinen eigenen Verlauf.

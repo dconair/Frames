@@ -76,15 +76,25 @@ extension View {
     }
 
     /// Fokusrahmen in Limette mit Lichtschein.
+    /// Der Lichtschein wird nur für die fokussierte Kachel gezeichnet. Ein Schatten an jeder Kachel kostet
+    /// beim Scrollen durch lange Reihen je einen eigenen Zeichendurchgang, auch wenn er unsichtbar ist.
     public func signalFocusRing(_ focused: Bool, radius: CGFloat = 8, inset: CGFloat = 6) -> some View {
         self
+            .background {
+                if focused {
+                    RoundedRectangle(cornerRadius: radius + inset, style: .continuous)
+                        .fill(Signal.Palette.lime.opacity(0.45 * Signal.Palette.glow))
+                        .padding(-inset)
+                        .blur(radius: 18)
+                        .transition(.opacity)
+                }
+            }
             .overlay {
                 RoundedRectangle(cornerRadius: radius + inset, style: .continuous)
                     .stroke(Signal.Palette.lime, lineWidth: 3)
                     .padding(-inset)
                     .opacity(focused ? 1 : 0)
             }
-            .shadow(color: Signal.Palette.lime.opacity(focused ? 0.45 * Signal.Palette.glow : 0), radius: focused ? 24 : 0)
     }
 }
 
@@ -353,6 +363,7 @@ public struct SignalCardButtonStyle: ButtonStyle {
         let grows: Bool
         let configuration: Configuration
         @Environment(\.isFocused) private var isFocused
+        @Environment(\.cardWarmUp) private var warmUp
         @State private var isHovered = false
 
         var body: some View {
@@ -364,6 +375,16 @@ public struct SignalCardButtonStyle: ButtonStyle {
                 .animation(Signal.Motion.press, value: configuration.isPressed)
                 .animation(Signal.Motion.focus, value: active)
                 .trackHover($isHovered)
+                // Was hinter der Kachel liegt, lädt schon, bevor sie gewählt wird: beim Drücken sofort,
+                // bei Fokus erst, wenn er kurz liegen bleibt, damit schnelles Durchwischen nichts anstößt.
+                .onChange(of: configuration.isPressed) { _, pressed in
+                    if pressed { warmUp?() }
+                }
+                .task(id: active) {
+                    guard active, let warmUp else { return }
+                    try? await Task.sleep(for: .milliseconds(250))
+                    if !Task.isCancelled { warmUp() }
+                }
         }
 
         private func scale(active: Bool) -> CGFloat {
