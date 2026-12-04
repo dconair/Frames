@@ -292,8 +292,6 @@ final class PlayerSession {
             isPlaying = false
             isBusy = false
             failure = message
-        default:
-            break
         }
     }
 

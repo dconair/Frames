@@ -7,7 +7,11 @@ final class FramesUITests: XCTestCase {
     private let sections = ["Home", "Filme", "Serien", "Bibliothek", "Suche", "Addons", "Einstellungen"]
     #else
     /// Untere Leiste und die Auswahl oben auf der Seite.
-    private let sections = ["Home", "Suche", "Bibliothek", "Mehr", "ALLE", "FILME", "SERIEN", "EINSTELLUNGEN", "ADDONS"]
+    /// Auf dem iPad steht stattdessen die Seitenleiste wie auf dem Fernseher.
+    private let sections = [
+        "Home", "Suche", "Bibliothek", "Mehr", "ALLE", "FILME", "SERIEN", "EINSTELLUNGEN", "ADDONS",
+        "Filme", "Serien", "Addons", "Einstellungen",
+    ]
     #endif
     private let sampleMP4 = "https://media.w3.org/2010/05/sintel/trailer.mp4"
     private let sampleMKV = "https://test-videos.co.uk/vids/jellyfish/mkv/1080/Jellyfish_1080_10s_5MB.mkv"
@@ -877,6 +881,213 @@ final class FramesUITests: XCTestCase {
         }
     }
 
+    // MARK: Logos und Disc
+
+    /// Das Testvideo tritt als „Dune: Part Two“ in 4K auf. Jede Variante der Disc beim Pausieren einmal:
+    /// Hülle oben rechts, Ruhebild nach der Wartezeit, Disc in der Mitte, dazu die Datenseite als Aufdruck.
+    func testDisc() {
+        let variants: [(style: String, print: String)] = [
+            ("screensaver", "cover"), ("sleeve", "cover"), ("center", "cover"), ("sleeve", "data"),
+        ]
+        for (number, variant) in variants.enumerated() {
+            let app = XCUIApplication()
+            app.launchArguments = [
+                "-frames-gast", "-frames-disc-film", "-frames-disc", variant.style, "-frames-disc-print", variant.print,
+            ]
+            app.launchEnvironment = ["FRAMES_TEST_VIDEO": sampleMP4]
+            app.launch()
+            let name = "70-\(number)-\(variant.style)-\(variant.print)"
+
+            let status = app.descendants(matching: .any)["player-status"]
+            XCTAssertTrue(status.waitForExistence(timeout: 30), "Der Player ist nicht erschienen.")
+            _ = wait(for: "bild=true", in: status, seconds: 60)
+            // Bis die Angaben aus Wikidata da sind, steht nur das Addon auf der Hülle.
+            let filled = wait(for: "Wikidata", in: status, seconds: 25)
+            print("FRAMES-UI Disc \(variant.style) Angaben geladen=\(filled): \(status.label)")
+            sleep(2)
+            pausePlayer(in: app)
+            sleep(3)
+            snap("\(name)-1-Pause")
+
+            if variant.style == "screensaver" {
+                let resting = wait(for: "ruhe=true", in: status, seconds: 20)
+                print("FRAMES-UI Disc Ruhebild erschienen=\(resting)")
+                XCTAssertTrue(resting, "Das Ruhebild ist nicht erschienen.")
+                sleep(3)
+                snap("\(name)-2-Ruhebild")
+                sleep(3)
+                snap("\(name)-3-Ruhebild-dreht")
+                // Eine Taste weckt, der Film bleibt angehalten.
+                #if os(tvOS)
+                XCUIRemote.shared.press(.up)
+                #else
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+                #endif
+                sleep(2)
+                print("FRAMES-UI Disc nach dem Wecken: \(status.label)")
+                snap("\(name)-4-geweckt")
+            } else {
+                let disc = app.descendants(matching: .any)["pause-disc"]
+                print("FRAMES-UI Disc \(variant.style) sichtbar=\(disc.waitForExistence(timeout: 10))")
+                sleep(3)
+                snap("\(name)-2-dreht")
+            }
+            // Weiter: die Disc gleitet zurück und läuft aus.
+            #if os(tvOS)
+            XCUIRemote.shared.press(.playPause)
+            #else
+            let play = app.buttons.matching(NSPredicate(format: "label CONTAINS 'WEITER'")).firstMatch
+            if play.exists, play.isHittable { play.tap() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap() }
+            #endif
+            sleep(2)
+            snap("\(name)-5-weiter")
+            app.terminate()
+        }
+    }
+
+    /// Weitere echte Titel: eine Serie in 1080p, zwei Filme in 4K und 1080p. Alle Angaben kommen aus Addon, Metahub und Wikidata.
+    /// Ruhebild und Hülle, auf dem iPhone und iPad zusätzlich quer.
+    func testDiscTitel() {
+        for title in ["breakingbad", "oppenheimer", "interstellar"] {
+            for style in ["screensaver", "sleeve"] {
+                let app = XCUIApplication()
+                app.launchArguments = ["-frames-gast", "-frames-disc-titel", title, "-frames-disc", style]
+                app.launchEnvironment = ["FRAMES_TEST_VIDEO": sampleMP4]
+                #if os(iOS)
+                XCUIDevice.shared.orientation = .portrait
+                #endif
+                app.launch()
+                let status = app.descendants(matching: .any)["player-status"]
+                XCTAssertTrue(status.waitForExistence(timeout: 30), "Der Player ist nicht erschienen.")
+                _ = wait(for: "bild=true", in: status, seconds: 60)
+                let filled = wait(for: "Wikidata", in: status, seconds: 25)
+                print("FRAMES-UI Disc \(title) \(style) Angaben geladen=\(filled): \(status.label)")
+                sleep(2)
+                pausePlayer(in: app)
+                if style == "screensaver" {
+                    let resting = wait(for: "ruhe=true", in: status, seconds: 20)
+                    print("FRAMES-UI Disc \(title) Ruhebild=\(resting)")
+                }
+                sleep(4)
+                snap("73-\(title)-\(style)")
+                #if os(iOS)
+                XCUIDevice.shared.orientation = .landscapeLeft
+                sleep(4)
+                snap("73-\(title)-\(style)-quer")
+                XCUIDevice.shared.orientation = .portrait
+                #endif
+                app.terminate()
+            }
+        }
+    }
+
+    /// Hält das Testvideo an: auf dem Fernseher mit „Auswählen“, auf dem iPhone über die Taste in der Mitte.
+    private func pausePlayer(in app: XCUIApplication) {
+        #if os(tvOS)
+        XCUIRemote.shared.press(.select)
+        #else
+        // Die Bedienung blendet sich von selbst aus: getippt wird auf die Stelle der Taste, nicht auf die Taste,
+        // damit ein Verschwinden zwischen Suchen und Tippen den Test nicht abbricht.
+        let status = app.descendants(matching: .any)["player-status"]
+        // Erst wenn der Film wirklich läuft: beim Laden steht dort ebenfalls „spielt=false“.
+        for _ in 0..<20 where !status.label.contains("spielt=true") {
+            usleep(500_000)
+        }
+        for _ in 0..<8 where !status.label.contains("spielt=false") {
+            let pause = app.buttons["PAUSE"].firstMatch
+            if pause.exists, pause.isHittable {
+                // Blendet sich die Bedienung genau jetzt aus, scheitert das Lesen der Stelle. Das ist kein Fehler
+                // der App: dann gibt es eben einen Versuch mehr.
+                var frame = CGRect.zero
+                let options = XCTExpectedFailure.Options()
+                options.isStrict = false
+                XCTExpectFailure("Die Bedienung kann sich gerade ausblenden.", options: options) {
+                    frame = pause.frame
+                }
+                if frame.width > 0 {
+                    app.coordinate(withNormalizedOffset: .zero)
+                        .withOffset(CGVector(dx: frame.midX, dy: frame.midY))
+                        .tap()
+                }
+            } else {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)).tap()
+            }
+            sleep(1)
+        }
+        print("FRAMES-UI Angehalten: \(status.label.contains("spielt=false"))")
+        #endif
+    }
+
+    /// Detailseiten mit festen Beispieltiteln in jeder Logo-Variante.
+    func testLogos() {
+        for style in ["automatic", "outline", "scrim", "glass"] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-frames-gast", "-frames-jellyfin-demo", "-frames-logo", style, "-frames-start", "stapel"]
+            app.launch()
+            guard waitForContent(in: app, seconds: 60) else {
+                XCTFail("Home ist mit \(style) nicht erschienen.")
+                app.terminate()
+                continue
+            }
+            sleep(5)
+            snap("71-\(style)-1-Home")
+            openFirstTitle(in: app)
+            sleep(6)
+            snap("71-\(style)-2-Detail")
+            let logo = app.descendants(matching: .any)["title-logo"].firstMatch
+            if logo.waitForExistence(timeout: 5) {
+                print("FRAMES-UI Logo \(style): \(logo.value as? String ?? "-")")
+            }
+            app.terminate()
+        }
+    }
+
+    /// Einstellungen › Logos und Disc mit der Vorschau, einmal mit den Vorgaben und dann mit anderen Varianten.
+    func testLogoDiscEinstellungen() {
+        let variants: [[String]] = [[], ["-frames-logo", "glass", "-frames-disc-print", "data"], ["-frames-logo", "outline"]]
+        for (number, extra) in variants.enumerated() {
+            let app = XCUIApplication()
+            app.launchArguments = ["-frames-gast", "-frames-start", "stapel"] + extra
+            app.launch()
+            XCTAssertTrue(waitForContent(in: app, seconds: 60), "Home ist nicht erschienen.")
+            guard openSection("Einstellungen", in: app) else {
+                XCTFail("Einstellungen nicht erreicht")
+                return
+            }
+            sleep(2)
+            let preview = app.descendants(matching: .any)["logo-disc-vorschau"].firstMatch
+            let height = app.frame.height
+            func inView() -> Bool {
+                preview.exists && preview.frame.minY > height * 0.05 && preview.frame.minY < height * 0.45
+            }
+            #if os(tvOS)
+            let remote = XCUIRemote.shared
+            for _ in 0..<3 where sections.contains(focusedLabel(in: app)) {
+                remote.press(.right)
+                usleep(600_000)
+            }
+            for _ in 0..<40 where !inView() {
+                remote.press(.down)
+                usleep(500_000)
+            }
+            #else
+            for _ in 0..<12 where !inView() {
+                if preview.exists, preview.frame.minY < height * 0.05 {
+                    app.swipeDown(velocity: .slow)
+                } else {
+                    app.swipeUp(velocity: .slow)
+                }
+                usleep(600_000)
+            }
+            #endif
+            print("FRAMES-UI Logo-Einstellungen \(extra) Vorschau sichtbar=\(inView()) \(preview.frame)")
+            sleep(4)
+            snap("72-\(number)-Einstellungen")
+            note("Logo-Einstellungen", texts(in: app))
+            app.terminate()
+        }
+    }
+
     private func wait(for text: String, in status: XCUIElement, seconds: Int) -> Bool {
         for _ in 0..<(seconds * 2) {
             if status.label.contains(text) { return true }
@@ -1023,7 +1234,8 @@ final class FramesUITests: XCTestCase {
     /// Wartet, bis neben der Navigation auch Kacheln da sind.
     private func waitForContent(in app: XCUIApplication, seconds: Int) -> Bool {
         for _ in 0..<seconds {
-            if app.buttons.count >= sections.count + 3 { return true }
+            let tiles = app.buttons.matching(NSPredicate(format: "NOT (label IN %@)", sections))
+            if tiles.count >= 3 { return true }
             sleep(1)
         }
         return false
@@ -1216,6 +1428,13 @@ final class FramesUITests: XCTestCase {
         case "Addons": path = ["Mehr", "ADDONS"]
         case "Einstellungen": path = ["Mehr", "EINSTELLUNGEN"]
         default: path = [name]
+        }
+        // iPad: die Seitenleiste führt direkt hin.
+        let side = app.buttons[name].firstMatch
+        if side.exists, side.isHittable {
+            side.tap()
+            sleep(1)
+            return true
         }
         for step in path {
             let button = app.buttons[step].firstMatch

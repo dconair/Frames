@@ -111,7 +111,10 @@ struct LandscapeCard: View {
                     stops: [.init(color: .clear, location: 0.35), .init(color: .black.opacity(0.78), location: 1)],
                     startPoint: .top, endPoint: .bottom
                 )
-                TitleLogo(title: title, urls: logos, maxWidth: width * 0.56, maxHeight: width * 0.2, fontSize: 30)
+                TitleLogo(
+                    title: title, urls: logos, maxWidth: width * 0.56, maxHeight: width * 0.2, fontSize: 30,
+                    backdrop: images.first, region: CGRect(x: 0.04, y: 0.6, width: 0.6, height: 0.36)
+                )
                     .padding(.horizontal, Signal.pt(18))
                     .padding(.bottom, Signal.pt(progress == nil ? 16 : 24))
                 if let progress {
@@ -249,7 +252,10 @@ struct HomeHero: View {
     private func content(_ meta: Meta, art: ArtworkChoices) -> some View {
         VStack(alignment: .leading, spacing: Signal.pt(18)) {
             SignalEyebrow("\(ref.title) // \(meta.type == "series" ? "Serien" : "Filme")")
-            TitleLogo(title: meta.name, urls: art.logos, maxWidth: Signal.pt(620), maxHeight: Signal.pt(190), fontSize: 80)
+            TitleLogo(
+                title: meta.name, urls: art.logos, maxWidth: Signal.pt(620), maxHeight: Signal.pt(190), fontSize: 80,
+                backdrop: art.backgrounds.first, region: CGRect(x: 0.05, y: 0.32, width: 0.5, height: 0.3)
+            )
             let facts = [meta.releaseInfo, meta.runtime, meta.imdbRating.map { "IMDb \($0)" }].compactMap { $0 }
             if !facts.isEmpty {
                 Text(facts.joined(separator: "  ·  ").uppercased())

@@ -72,24 +72,121 @@ struct TitleLogo: View {
     var maxHeight: CGFloat
     var alignment: Alignment = .leading
     var fontSize: CGFloat = 96
+    /// Das Bild hinter dem Logo und der Bereich darin, in dem das Logo steht (Anteile 0…1). Daran misst „Auto“.
+    var backdrop: URL? = nil
+    var region: CGRect = CGRect(x: 0.2, y: 0.3, width: 0.5, height: 0.25)
+    @Environment(AppModel.self) private var model
+    @State private var index = 0
     @State private var gaveUp = false
+    @State private var measured: LogoTreatment?
+    /// Das Logo ohne durchsichtigen Rand, sobald es geladen ist. So sitzt es wirklich mittig.
+    @State private var trimmed: (url: URL, image: CGImage)?
+
+    /// Was für dieses Logo gilt: die feste Variante aus den Einstellungen oder das Ergebnis der Messung.
+    private var treatment: LogoTreatment {
+        let settings = model.settings
+        guard settings.logoStyle == .automatic else {
+            return LogoTreatment.preset(settings.logoStyle, strength: settings.logoStrength)
+        }
+        return measured ?? LogoTreatment()
+    }
+
+    private var measureKey: String {
+        let settings = model.settings
+        let logo = (gaveUp || urls.isEmpty) ? "text" : urls[min(index, urls.count - 1)].absoluteString
+        return "\(logo)|\(backdrop?.absoluteString ?? "-")|\(settings.logoStyle.rawValue)|\(settings.logoStrength.rawValue)|\(settings.logoTintDark)"
+    }
 
     var body: some View {
         Group {
             if gaveUp || urls.isEmpty {
                 fallback
             } else {
-                PipelineImage(urls: urls, size: .card, contentMode: .fit, onFailure: { withAnimation(Signal.Motion.appear) { gaveUp = true } }) {
-                    Color.clear
+                let url = urls[min(index, urls.count - 1)]
+                Group {
+                    if let image = readyImage(for: url) {
+                        logoImage(Image(decorative: image, scale: 1))
+                            .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: alignment.unitPoint)))
+                    } else {
+                        loading(url)
+                    }
                 }
-                .shadow(color: .black.opacity(0.55), radius: 18, y: 6)
                 .frame(maxWidth: maxWidth, maxHeight: maxHeight, alignment: alignment)
                 .frame(height: maxHeight, alignment: alignment.vertical == .top ? .top : .bottom)
+                .task(id: url) {
+                    if let image = await LogoAnalyzer.shared.trimmedLogo(url), !Task.isCancelled {
+                        withAnimation(Signal.Motion.appear) { trimmed = (url, image) }
+                    }
+                }
             }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
-        .onChange(of: urls) { _, _ in gaveUp = false }
+        .accessibilityIdentifier("title-logo")
+        .accessibilityValue(treatmentDescription)
+        .animation(Signal.Motion.appear, value: treatment)
+        .onChange(of: urls) { _, _ in
+            index = 0
+            gaveUp = false
+        }
+        .task(id: measureKey) { await measure() }
+    }
+
+    /// Das beschnittene Logo, wenn es schon da ist: aus diesem Aufruf oder aus dem Speicher.
+    private func readyImage(for url: URL) -> CGImage? {
+        if let trimmed, trimmed.url == url { return trimmed.image }
+        return LogoAnalyzer.readyLogo(url)
+    }
+
+    private func logoImage(_ image: Image) -> some View {
+        (treatment.tint ? image.renderingMode(.template) : image.renderingMode(.original))
+            .resizable().aspectRatio(contentMode: .fit)
+            .foregroundStyle(Color(white: 0.95))
+            .modifier(LogoLook(treatment: treatment))
+    }
+
+    /// Bis das zugeschnittene Logo da ist: das Bild wie geliefert. Schlägt es fehl, kommt die nächste Adresse dran.
+    private func loading(_ url: URL) -> some View {
+        AsyncImage(url: url, transaction: Transaction(animation: Signal.Motion.appear)) { phase in
+            switch phase {
+            case .success(let image):
+                logoImage(image)
+                    .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: alignment.unitPoint)))
+            case .failure:
+                Color.clear.task(id: url) {
+                    if index + 1 < urls.count { index += 1 } else { gaveUp = true }
+                }
+            default:
+                Color.clear.task(id: url) {
+                    try? await Task.sleep(for: artworkPatience)
+                    guard !Task.isCancelled, urls.indices.contains(index), urls[index] == url else { return }
+                    if index + 1 < urls.count { index += 1 } else { gaveUp = true }
+                }
+            }
+        }
+    }
+
+    /// Für die Simulator-Tests: welche Hilfe gerade gilt.
+    private var treatmentDescription: String {
+        let t = treatment
+        return "stil=\(model.settings.logoStyle.rawValue) richtung=\(t.darkAid ? "dunkel" : "hell") schleier=\(Int(t.scrim * 100)) "
+            + "kontur=\(Int(t.outline * 100)) platte=\(Int(t.plate * 100)) einfaerben=\(t.tint)"
+    }
+
+    /// Nur bei „Auto“: Logo und Grund messen. Der Titel in Schrift zählt als helles Logo.
+    private func measure() async {
+        let settings = model.settings
+        guard settings.logoStyle == .automatic else { return }
+        let logoY: Double?
+        if gaveUp || urls.isEmpty {
+            logoY = 0.82
+        } else {
+            logoY = await LogoAnalyzer.shared.logoLuminance(urls[min(index, urls.count - 1)])
+        }
+        guard let logoY, !Task.isCancelled else { return }
+        let measurement = await LogoAnalyzer.shared.measure(logoLuminance: logoY, backdrop: backdrop, region: region)
+        guard !Task.isCancelled else { return }
+        measured = measurement.automatic(strength: settings.logoStrength, tintDark: settings.logoTintDark)
     }
 
     private var fallback: some View {
@@ -100,9 +197,18 @@ struct TitleLogo: View {
             .multilineTextAlignment(alignment.horizontal == .center ? .center : .leading)
             .lineLimit(2)
             .minimumScaleFactor(0.5)
-            .shadow(color: .black.opacity(0.5), radius: 14, y: 4)
+            .modifier(LogoLook(treatment: treatment))
             .frame(maxWidth: maxWidth, alignment: alignment)
             .transition(.opacity)
+    }
+}
+
+private extension Alignment {
+    /// Von wo aus ein Logo beim Erscheinen wächst: von seiner Grundlinie aus.
+    var unitPoint: UnitPoint {
+        if horizontal == .center { return .bottom }
+        if horizontal == .trailing { return .bottomTrailing }
+        return .bottomLeading
     }
 }
 

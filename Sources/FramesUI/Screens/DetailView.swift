@@ -168,7 +168,10 @@ struct DetailView: View {
             VStack(alignment: .leading, spacing: Signal.pt(20)) {
                 SignalEyebrow(eyebrow)
                     .reveal(revealed, 0)
-                TitleLogo(title: shown?.name ?? route.name, urls: art.logos, maxWidth: Signal.pt(720), maxHeight: Signal.pt(220))
+                TitleLogo(
+                    title: shown?.name ?? route.name, urls: art.logos, maxWidth: Signal.pt(720), maxHeight: Signal.pt(220),
+                    backdrop: art.backgrounds.first, region: CGRect(x: 0.22, y: 0.3, width: 0.5, height: 0.24)
+                )
                     .reveal(revealed, 1)
                 facts(centered: false)
                     .reveal(revealed, 2)
@@ -211,7 +214,8 @@ struct DetailView: View {
             .overlay(alignment: .bottom) {
                 TitleLogo(
                     title: shown?.name ?? route.name, urls: art.logos, maxWidth: width * 0.72, maxHeight: Signal.pt(150),
-                    alignment: .center, fontSize: 72
+                    alignment: .center, fontSize: 72,
+                    backdrop: art.backgrounds.first, region: CGRect(x: 0.14, y: 0.58, width: 0.72, height: 0.42)
                 )
                 .offset(y: Signal.pt(46))
                 .reveal(revealed, 1)
