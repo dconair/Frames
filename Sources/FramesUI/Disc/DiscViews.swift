@@ -248,15 +248,18 @@ private struct CaseFace: View {
     private var cover: some View {
         ZStack {
             Color(hex: 0x15120F)
+            // Das Poster steht in voller Breite oben an. Sein eigener Titel liegt fast immer unten und verschwindet
+            // im schwarzen Feld, darüber kommt das Logo. So steht der Titel nicht doppelt hinter dem Text.
             // Fester Rahmen: ein füllendes Bild würde sonst den Stapel größer machen und unten Text abschneiden.
             QuietImage(url: label.poster)
-                .frame(width: 254, height: 304)
+                .frame(width: 254, height: 381)
+                .frame(width: 254, height: 304, alignment: .top)
                 .clipped()
             LinearGradient(
                 stops: [
                     .init(color: .black.opacity(0.35), location: 0), .init(color: .clear, location: 0.2),
-                    .init(color: .clear, location: 0.48), .init(color: Color(hex: 0x0A0603).opacity(0.8), location: 0.78),
-                    .init(color: Color(hex: 0x0A0603).opacity(0.92), location: 1),
+                    .init(color: .clear, location: 0.4), .init(color: Color(hex: 0x0A0603).opacity(0.86), location: 0.62),
+                    .init(color: Color(hex: 0x0A0603), location: 0.72), .init(color: Color(hex: 0x0A0603), location: 1),
                 ],
                 startPoint: .top, endPoint: .bottom
             )
@@ -270,23 +273,22 @@ private struct CaseFace: View {
                         .padding(.top, 9)
                         .padding(.horizontal, 10)
                 }
-                Spacer(minLength: 0)
-                // Das Poster trägt seinen Titel schon. Ohne Poster steht das Logo da.
-                if label.poster == nil {
-                    DiscTitle(label: label, maxWidth: 210, maxHeight: 62, fontSize: 24)
-                }
-                if let line = label.seasonLine {
-                    Text(line).font(DiscFont.sans(9, .medium)).tracking(3).padding(.top, 5)
-                }
+                // Der Werbesatz steht wie auf echten Hüllen oben, unten ist der Platz für Titel und Angaben.
                 if let tagline = label.tagline {
                     Text(tagline.uppercased())
-                        .font(DiscFont.condensed(9, .light))
-                        .tracking(2.2)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.center)
+                        .font(DiscFont.condensed(8, .light))
+                        .tracking(2)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                         .foregroundStyle(.white.opacity(0.9))
-                        .padding(.top, 8)
-                        .padding(.horizontal, 16)
+                        .padding(.top, 4)
+                        .padding(.horizontal, 14)
+                }
+                Spacer(minLength: 0)
+                DiscTitle(label: label, maxWidth: 200, maxHeight: 50, fontSize: 24)
+                    .shadow(color: .black.opacity(0.7), radius: 6, y: 2)
+                if let line = label.seasonLine {
+                    Text(line).font(DiscFont.sans(9, .medium)).tracking(3).padding(.top, 5)
                 }
                 Text(label.billing)
                     .font(DiscFont.condensed(6, .light))

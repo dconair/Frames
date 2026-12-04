@@ -7,7 +7,11 @@ final class FramesUITests: XCTestCase {
     private let sections = ["Home", "Filme", "Serien", "Bibliothek", "Suche", "Addons", "Einstellungen"]
     #else
     /// Untere Leiste und die Auswahl oben auf der Seite.
-    private let sections = ["Home", "Suche", "Bibliothek", "Mehr", "ALLE", "FILME", "SERIEN", "EINSTELLUNGEN", "ADDONS"]
+    /// Auf dem iPad steht stattdessen die Seitenleiste wie auf dem Fernseher.
+    private let sections = [
+        "Home", "Suche", "Bibliothek", "Mehr", "ALLE", "FILME", "SERIEN", "EINSTELLUNGEN", "ADDONS",
+        "Filme", "Serien", "Addons", "Einstellungen",
+    ]
     #endif
     private let sampleMP4 = "https://media.w3.org/2010/05/sintel/trailer.mp4"
     private let sampleMKV = "https://test-videos.co.uk/vids/jellyfish/mkv/1080/Jellyfish_1080_10s_5MB.mkv"
@@ -982,12 +986,22 @@ final class FramesUITests: XCTestCase {
         #if os(tvOS)
         XCUIRemote.shared.press(.select)
         #else
-        let pause = app.buttons["PAUSE"]
-        if !pause.exists || !pause.isHittable {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+        // Die Bedienung blendet sich von selbst aus: getippt wird auf die Stelle der Taste, nicht auf die Taste,
+        // damit ein Verschwinden zwischen Suchen und Tippen den Test nicht abbricht.
+        let status = app.descendants(matching: .any)["player-status"]
+        for _ in 0..<5 where !status.label.contains("spielt=false") {
+            let pause = app.buttons["PAUSE"].firstMatch
+            if pause.exists, pause.isHittable {
+                let frame = pause.frame
+                app.coordinate(withNormalizedOffset: .zero)
+                    .withOffset(CGVector(dx: frame.midX, dy: frame.midY))
+                    .tap()
+            } else {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)).tap()
+            }
             sleep(1)
         }
-        if pause.exists { pause.tap() }
+        print("FRAMES-UI Angehalten: \(status.label.contains("spielt=false"))")
         #endif
     }
 
@@ -1108,7 +1122,8 @@ final class FramesUITests: XCTestCase {
     /// Wartet, bis neben der Navigation auch Kacheln da sind.
     private func waitForContent(in app: XCUIApplication, seconds: Int) -> Bool {
         for _ in 0..<seconds {
-            if app.buttons.count >= sections.count + 3 { return true }
+            let tiles = app.buttons.matching(NSPredicate(format: "NOT (label IN %@)", sections))
+            if tiles.count >= 3 { return true }
             sleep(1)
         }
         return false
@@ -1301,6 +1316,13 @@ final class FramesUITests: XCTestCase {
         case "Addons": path = ["Mehr", "ADDONS"]
         case "Einstellungen": path = ["Mehr", "EINSTELLUNGEN"]
         default: path = [name]
+        }
+        // iPad: die Seitenleiste führt direkt hin.
+        let side = app.buttons[name].firstMatch
+        if side.exists, side.isHittable {
+            side.tap()
+            sleep(1)
+            return true
         }
         for step in path {
             let button = app.buttons[step].firstMatch
