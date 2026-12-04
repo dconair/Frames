@@ -10,6 +10,10 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Das Repo ist öffentlich: der Token der Abläufe darf nur lesen.
+permissions:
+  contents: read
+
 jobs:
   core:
     name: FramesCore testen
