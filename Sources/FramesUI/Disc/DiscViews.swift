@@ -537,7 +537,14 @@ private struct DiscFace: View {
             .frame(width: 300, height: 300)
             .mask(DiscRing(inner: DiscZones.mirror, outer: DiscZones.print).fill(style: FillStyle(eoFill: true)))
 
-            DiscTitle(label: label, maxWidth: 150, maxHeight: 44, fontSize: 18)
+            // Weicher dunkler Grund unter dem Logo, damit auch dünne Schriftzüge auf unruhigen Bildern stehen.
+            Ellipse()
+                .fill(Color.black.opacity(0.5))
+                .frame(width: 190, height: 62)
+                .blur(radius: 14)
+                .position(x: 150, y: label.season == nil ? 64 : 60)
+                .mask(DiscRing(inner: DiscZones.mirror, outer: DiscZones.print).fill(style: FillStyle(eoFill: true)))
+            DiscTitle(label: label, maxWidth: 170, maxHeight: 48, fontSize: 18)
                 .position(x: 150, y: label.season == nil ? 64 : 58)
             if let line = label.seasonLine {
                 Text(line).font(DiscFont.sans(6.5, .medium)).tracking(2.4).foregroundStyle(.white)
