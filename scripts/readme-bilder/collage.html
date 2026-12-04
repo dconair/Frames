@@ -1,0 +1,114 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+@font-face{font-family:SG;src:url(../../Sources/FramesUI/Resources/Fonts/SpaceGrotesk.ttf);font-weight:300 700}
+@font-face{font-family:JBM;src:url(../../Sources/FramesUI/Resources/Fonts/JetBrainsMono.ttf);font-weight:100 800}
+:root{--bg:#0E1012;--panel:#191C20;--line:#2A2F36;--ink:#E8EAED;--soft:#AAB2BC;--lime:#C6F24E;--violet:#A895FF;--teal:#5FE0E6}
+*{box-sizing:border-box}
+body{margin:0;background:transparent;font-family:SG,sans-serif;color:var(--ink)}
+.card{position:relative;display:block;margin:0 0 40px}
+/* device frames */
+.tv{position:relative;background:#050607;border-radius:14px;padding:10px;box-shadow:0 0 0 1.5px #343a42,0 30px 70px rgba(0,0,0,.55)}
+.tv img{display:block;width:100%;border-radius:4px}
+.phone{position:relative;background:#050607;border-radius:46px;padding:9px;box-shadow:0 0 0 1.5px #3a4048,0 26px 60px rgba(0,0,0,.6)}
+.phone img{display:block;width:100%;border-radius:38px}
+.mono{font-family:JBM,monospace}
+.chip{display:inline-block;font:600 13px/1 JBM,monospace;letter-spacing:.04em;padding:7px 9px;border:1.5px solid;border-radius:4px}
+.l{color:var(--lime);border-color:var(--lime)}.v{color:var(--violet);border-color:var(--violet)}.t{color:var(--teal);border-color:var(--teal)}
+
+/* hero */
+#hero{width:1200px;height:600px;background:var(--bg);overflow:hidden;border-radius:0}
+#hero:before{content:"";position:absolute;inset:0;background:
+ radial-gradient(700px 420px at 78% 58%,rgba(198,242,78,.16),transparent 70%),
+ linear-gradient(rgba(42,47,54,.45) 1px,transparent 1px) 0 0/100% 60px;opacity:1}
+#hero:after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,var(--bg) 0,rgba(14,16,18,.0) 40%)}
+#hero .txt{position:absolute;left:60px;top:84px;z-index:3;width:410px}
+#hero .brand{display:flex;align-items:center;gap:18px}
+#hero .brand b{font:700 64px/1 SG;letter-spacing:-.02em}
+#hero .kick{font:600 13px/1 JBM;letter-spacing:.12em;color:var(--lime);margin:40px 0 14px}
+#hero h1{font:600 29px/1.18 SG;letter-spacing:-.01em;margin:0 0 18px}
+#hero p{font:400 16px/1.5 SG;color:var(--soft);margin:0 0 26px}
+#hero .chips{display:flex;gap:7px;flex-wrap:wrap}#hero .chip{font-size:12px;padding:6px 8px}
+#hero .plat{position:absolute;left:60px;bottom:46px;z-index:3;font:600 13px/1 JBM;letter-spacing:.14em;color:var(--soft)}
+#hero .plat span{color:var(--lime)}
+#hero .tv{position:absolute;left:560px;top:84px;width:740px;z-index:2}
+#hero .phone{position:absolute;left:492px;top:214px;width:172px;z-index:4;border-radius:34px;padding:7px}
+#hero .phone img{border-radius:28px}
+
+/* duo: tv + phone, transparent */
+.duo{width:1200px;height:640px;padding:20px}
+.duo .tv{position:absolute;left:20px;top:20px;width:1000px}
+.duo .phone{position:absolute;right:24px;top:96px;width:244px;border-radius:40px;padding:8px}
+.duo .phone img{border-radius:33px}
+
+/* phones row */
+#phones{width:1200px;height:540px;display:flex;justify-content:center;gap:28px;align-items:flex-start;padding:20px 10px 0}
+#phones .phone{width:212px;border-radius:38px;padding:8px}
+#phones .phone img{border-radius:31px}
+#phones .phone:nth-child(even){margin-top:36px}
+
+/* grid of 4 tv */
+#player{width:1200px;display:grid;grid-template-columns:1fr 1fr;gap:34px 30px;padding:16px}
+#player .tv{padding:7px;border-radius:10px}
+.cap{position:relative;font:600 13px/1 JBM;letter-spacing:.12em;color:#8a929c;margin:14px 2px 0}
+.cap b{color:var(--lime);font-weight:600}
+
+/* themes */
+#farben{width:1200px;display:grid;grid-template-columns:repeat(7,1fr);gap:26px 18px;padding:18px}
+#farben .phone{border-radius:24px;padding:5px}
+#farben .phone img{border-radius:20px}
+#farben .n{position:relative;font:700 12px/1 JBM;letter-spacing:.1em;margin:12px 0 0;text-align:center;color:#8a929c}
+#farben .n i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+
+/* icons */
+#icons{width:1200px;display:flex;gap:22px;justify-content:center;padding:20px}
+#icons img{width:146px;height:146px;border-radius:33px;box-shadow:0 0 0 1px #3a4048,0 16px 30px rgba(0,0,0,.4)}
+</style></head><body>
+
+<div class="card" id="hero">
+  <div class="txt">
+    <div class="brand">
+      <svg width="78" height="70" viewBox="190 214 652 592"><path d="M190 214h430v361H190zM220 244v301h370V244z" fill="#4B525B" fill-rule="evenodd"/><path d="M300 325h430v360H300zM330 355v300h370V355z" fill="#AAB1B9" fill-rule="evenodd"/><rect x="410" y="435" width="430" height="370" fill="#C6F24E"/></svg>
+      <b>frames</b>
+    </div>
+    <div class="kick">STREMIO-CLIENT // SWIFTUI</div>
+    <h1>Nativer Stremio-Client für iPhone, iPad, Apple TV und Mac.</h1>
+    <p>Addons, Bibliothek und „Weiter ansehen“ aus dem eigenen Konto. Eigener Player mit Dolby Vision, Atmos, Skip und X-Ray.</p>
+    <div class="chips"><span class="chip l">2160P</span><span class="chip v">DOLBY VISION</span><span class="chip t">ATMOS 7.1</span><span class="chip l">REAL-DEBRID</span></div>
+  </div>
+  <div class="plat">IOS <span>·</span> IPADOS <span>·</span> TVOS <span>·</span> MACOS</div>
+  <div class="tv"><img src="quelle/tv-detail.png"></div>
+  <div class="phone"><img src="quelle/ip-home.png"></div>
+</div>
+
+<div class="card duo" id="duo-home"><div class="tv"><img src="quelle/tv-home.png"></div><div class="phone"><img src="quelle/ip-detail.png"></div></div>
+<div class="card duo" id="duo-quellen"><div class="tv"><img src="quelle/tv-quellen.png"></div><div class="phone"><img src="quelle/ip-filter.png"></div></div>
+<div class="card duo" id="duo-xray"><div class="tv"><img src="quelle/tv-xray.png"></div><div class="phone"><img src="quelle/ip-musik.png"></div></div>
+<div class="card duo" id="duo-setup"><div class="tv"><img src="quelle/tv-jellyfin.png"></div><div class="phone"><img src="quelle/ip-test.png"></div></div>
+
+<div class="card" id="phones">
+  <div class="phone"><img src="quelle/ip-home.png"></div>
+  <div class="phone"><img src="quelle/ip-detail.png"></div>
+  <div class="phone"><img src="quelle/ip-quellen.png"></div>
+  <div class="phone"><img src="quelle/ip-xray.png"></div>
+  <div class="phone"><img src="quelle/ip-folgen.png"></div>
+</div>
+
+<div class="card" id="player">
+  <div><div class="tv"><img src="quelle/tv-skip.png"></div><div class="cap"><b>01</b> // RÜCKBLICK ÜBERSPRINGEN</div></div>
+  <div><div class="tv"><img src="quelle/tv-naechste.png"></div><div class="cap"><b>02</b> // NÄCHSTE FOLGE MIT COUNTDOWN</div></div>
+  <div><div class="tv"><img src="quelle/tv-folgen.png"></div><div class="cap"><b>03</b> // FOLGENLISTE IM PLAYER</div></div>
+  <div><div class="tv"><img src="quelle/tv-pause.png"></div><div class="cap"><b>04</b> // PAUSE MIT X-RAY</div></div>
+</div>
+
+<div class="card" id="farben"></div>
+
+<div class="card" id="icons">
+  <img src="quelle/ic-AppIcon.png"><img src="quelle/ic-einzelbilderLimette.png"><img src="quelle/ic-schraegstrich.png"><img src="quelle/ic-sucher.png"><img src="quelle/ic-balkenF.png"><img src="quelle/ic-zeitleiste.png"><img src="quelle/ic-kontaktbogen.png">
+</div>
+
+<script>
+const T=[["limette","#C6F24E"],["bernstein","#FFB23E"],["signalrot","#FF5A36"],["kobalt","#5B9DFF"],["phosphor","#4DF29A"],["neon","#FF58D0"],["graphit","#F2F2F0"],["oled","#8FE3FF"],["mitternacht","#9A8CFF"],["petrol","#2EE6CF"],["kupfer","#E8875A"],["aurora","#7CF5B4"],["karmin","#FF3D6E"],["papier","#E0471C"]];
+document.getElementById('farben').innerHTML=T.map(([n,c])=>`<div><div class="phone"><img src="quelle/fd-${n}.png"></div><div class="n"><i data-n="${n}" style="background:${c}"></i>${n.toUpperCase()}</div></div>`).join('');
+</script>
+</body></html>
