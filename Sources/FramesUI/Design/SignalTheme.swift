@@ -377,6 +377,23 @@ public enum Signal {
         public static func staggered(_ index: Int) -> Animation {
             Animation.spring(duration: 0.64, bounce: 0.16).delay(Double(index) * 0.07)
         }
+        /// Ein Bild aus dem Netz wird scharf und setzt sich. Ohne Nachschwingen, damit nichts wackelt.
+        public static let develop = Animation.spring(duration: 0.55, bounce: 0)
+        /// Bewegung beim Öffnen einer Seite: Teile gleiten an ihren Platz, die nächsten setzen 45 ms später ein.
+        /// Die Bewegung trägt den Auftritt, nicht das Aufblenden.
+        public static func entrance(_ index: Int) -> Animation {
+            Animation.spring(duration: 0.62, bounce: 0.12).delay(Double(index) * 0.045)
+        }
+        /// Das Aufblenden dazu: kurz und früh fertig, damit kein Überblenden stehen bleibt.
+        public static func entranceFade(_ index: Int) -> Animation {
+            Animation.easeOut(duration: 0.22).delay(Double(index) * 0.045)
+        }
+        /// Zeilen einer Liste, die nacheinander einlaufen: alle 35 ms die nächste.
+        public static func cascade(_ index: Int) -> Animation {
+            Animation.spring(duration: 0.5, bounce: 0.1).delay(Double(index) * 0.035)
+        }
+        /// Die Kachel wächst auf Apple TV und Mac zur Detailseite: zügig los, weich aufsetzen.
+        public static let flight = Animation.spring(duration: 0.66, bounce: 0.06)
         /// Langsames Heranfahren an Hintergrundbilder, wie bei Apple TV.
         public static let drift = Animation.easeInOut(duration: 24).repeatForever(autoreverses: true)
         /// Die fokussierte Kachel wächst auf 106 %.

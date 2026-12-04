@@ -203,21 +203,33 @@ struct MainView: View {
     /// So steht das Hintergrundbild über die ganze Breite und wird nicht beschnitten.
     @State private var path = NavigationPath()
     @Namespace private var hero
+    @Namespace private var focusScope
+    @State private var flight = HeroFlight()
     @Environment(AppModel.self) private var model
 
     var body: some View {
         GeometryReader { proxy in
             if proxy.size.width >= 700 {
-                HStack(spacing: 0) {
-                    if !model.isPlayerActive, path.isEmpty {
-                        Sidebar(section: $section)
-                            .frame(width: Signal.pt(280) + 40)
-                            .transition(.move(edge: .leading).combined(with: .opacity))
+                // Die Seitenleiste liegt über dem Inhalt, statt ihm Platz wegzunehmen. Öffnet sich eine Detailseite,
+                // gleitet sie nur hinaus; der Inhalt muss sich nicht mitten im Übergang neu anordnen.
+                // Die Startseite eines Bereichs hält dafür links den Platz der Leiste frei.
+                content(compact: false)
+                    .overlay(alignment: .leading) {
+                        if !model.isPlayerActive, path.isEmpty {
+                            Sidebar(section: $section)
+                                .frame(width: Self.sidebarWidth)
+                                .transition(.move(edge: .leading))
+                        }
                     }
-                    content(compact: false)
-                }
-                .animation(Signal.Motion.sheet, value: model.isPlayerActive)
-                .animation(Signal.Motion.hero, value: path.isEmpty)
+                    .animation(Signal.Motion.sheet, value: model.isPlayerActive)
+                    .animation(Signal.Motion.hero, value: path.isEmpty)
+                    #if os(tvOS)
+                    .focusScope(focusScope)
+                    #endif
+                    #if !os(iOS)
+                    .environment(\.heroFlight, flight)
+                    .overlay { HeroFlightLayer(flight: flight) }
+                    #endif
             } else {
                 VStack(spacing: 0) {
                     content(compact: true)
@@ -228,6 +240,8 @@ struct MainView: View {
             }
         }
     }
+
+    static var sidebarWidth: CGFloat { Signal.pt(280) + 40 }
 
     private func content(compact: Bool) -> some View {
         let segments = compact ? CompactTab(section).segments : []
@@ -250,6 +264,16 @@ struct MainView: View {
                 }
             }
             .background(Signal.Palette.background)
+            // Der Abschnitt für den Fokus endet an der Seitenleiste. Reichte er unter sie, fände der Fokus
+            // von der Leiste aus nach rechts keinen Weg in den Inhalt.
+            #if os(tvOS) || os(macOS)
+            .focusSection()
+            #endif
+            #if os(tvOS)
+            // Beim Start liegt der Fokus im Inhalt, nicht in der Leiste, die über ihm liegt.
+            .prefersDefaultFocus(true, in: focusScope)
+            #endif
+            .padding(.leading, compact ? 0 : Self.sidebarWidth)
             .framesDestinations()
         }
         // Jeder Bereich bekommt seinen eigenen Verlauf.
@@ -258,9 +282,6 @@ struct MainView: View {
         .environment(\.heroNamespace, hero)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Signal.Palette.background)
-        #if os(tvOS) || os(macOS)
-        .focusSection()
-        #endif
     }
 }
 

@@ -81,6 +81,7 @@ struct MediaRow<Item: Identifiable, Card: View>: View {
             }
             .scrollIndicators(.hidden)
             .scrollClipDisabled()
+            .environment(\.heroScope, title)
         }
     }
 }
@@ -99,7 +100,7 @@ struct LandscapeCard: View {
         VStack(alignment: .leading, spacing: Signal.pt(12)) {
             ZStack(alignment: .bottomLeading) {
                 Rectangle().fill(Signal.Palette.panel)
-                ChainedImage(urls: images) {
+                ChainedImage(urls: images, size: .card) {
                     Text(title)
                         .font(.signal(22, .semibold))
                         .foregroundStyle(Signal.Palette.textMuted)
@@ -225,6 +226,7 @@ struct HomeHero: View {
                 metas = Array(picked)
                 current = metas.first
             }
+            if let first = metas.first { TitleLink<EmptyView>.warmUp(MetaRoute(first)) }
             cycle += 1
         }
         .task(id: cycle) {
@@ -243,6 +245,7 @@ struct HomeHero: View {
             index = (index + step + metas.count) % metas.count
             current = metas[index]
         }
+        TitleLink<EmptyView>.warmUp(MetaRoute(metas[index]))
         cycle += 1
     }
 
@@ -267,11 +270,12 @@ struct HomeHero: View {
                     .frame(maxWidth: Signal.pt(760), alignment: .leading)
             }
             HStack(spacing: Signal.pt(20)) {
+                // Ohne Zoom: Die Bühne ist keine Kachel, aus der etwas wachsen könnte. Die Detailseite setzt
+                // stattdessen mit ihrer eigenen Bewegung ein.
                 NavigationLink(value: MetaRoute(meta)) {
                     Text("▶  ANSEHEN")
                 }
                 .buttonStyle(SignalButtonStyle(.primary))
-                .heroSource(id: meta.id)
                 .focused($focused)
                 .accessibilityIdentifier("buehne-ansehen")
                 pager
@@ -313,7 +317,7 @@ private struct HomeBackdrop: View {
         VStack(spacing: 0) {
             ZStack {
                 if let meta {
-                    ChainedImage(urls: ArtworkChoices(meta: meta).backgrounds) { Color.clear }
+                    ChainedImage(urls: ArtworkChoices(meta: meta).backgrounds, size: .backdrop, develops: false) { Color.clear }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .clipped()
                         .id("bild-\(meta.id)")
@@ -388,7 +392,7 @@ struct HomeView: View {
 
                 if !resume.isEmpty {
                     MediaRow(title: "Weiter ansehen", items: resume) { item in
-                        NavigationLink(value: MetaRoute(item)) {
+                        TitleLink(route: MetaRoute(item)) {
                             if wide {
                                 let art = ArtworkChoices(item: item)
                                 LandscapeCard(title: item.name, images: art.landscapes, logos: art.logos, subtitle: item.name, progress: item.progress)
@@ -396,19 +400,15 @@ struct HomeView: View {
                                 PosterCard(title: item.name, poster: item.poster, shape: item.posterShape, progress: item.progress)
                             }
                         }
-                        .buttonStyle(SignalCardButtonStyle())
-                        .heroSource(id: item.id)
                     }
                     .rowEntrance(0)
                 }
 
                 ForEach(Array(shelves.enumerated()), id: \.element.id) { position, shelf in
                     MediaRow(title: shelf.title, items: shelf.items) { entry in
-                        NavigationLink(value: MetaRoute(entry.meta)) {
+                        TitleLink(route: MetaRoute(entry.meta)) {
                             MetaCard(meta: entry.meta, progress: entry.progress, subtitle: entry.subtitle, landscape: entry.landscape)
                         }
-                        .buttonStyle(SignalCardButtonStyle())
-                        .heroSource(id: entry.meta.id)
                     }
                     .rowEntrance(position + 1)
                 }
@@ -456,13 +456,13 @@ private struct RowEntrance: ViewModifier {
     @State private var shown = false
 
     func body(content: Content) -> some View {
+        let step = min(position, 4) * 2
         content
             .opacity(shown ? 1 : 0)
-            .offset(y: shown ? 0 : Signal.pt(36))
-            .onAppear {
-                guard !shown else { return }
-                withAnimation(Signal.Motion.staggered(min(position, 4))) { shown = true }
-            }
+            .animation(Signal.Motion.entranceFade(step), value: shown)
+            .offset(y: shown ? 0 : Signal.pt(40))
+            .animation(Signal.Motion.entrance(step), value: shown)
+            .onAppear { shown = true }
     }
 }
 
@@ -489,11 +489,9 @@ private struct CatalogRow: View {
             if let metas {
                 if !metas.isEmpty {
                     MediaRow(title: title, items: metas) { meta in
-                        NavigationLink(value: MetaRoute(meta)) {
+                        TitleLink(route: MetaRoute(meta)) {
                             MetaCard(meta: meta)
                         }
-                        .buttonStyle(SignalCardButtonStyle())
-                        .heroSource(id: meta.id)
                     }
                     // Die Reihe rückt beim Erscheinen ein Stück nach oben, statt nur aufzublenden.
                     .transition(.opacity.combined(with: .offset(y: Signal.pt(40))).combined(with: .scale(scale: 0.98, anchor: .topLeading)))
@@ -533,13 +531,12 @@ struct LibraryView: View {
                         spacing: Signal.pt(36)
                     ) {
                         ForEach(items) { item in
-                            NavigationLink(value: MetaRoute(item)) {
+                            TitleLink(route: MetaRoute(item)) {
                                 PosterCard(title: item.name, poster: item.poster, shape: item.posterShape, progress: item.progress)
                             }
-                            .buttonStyle(SignalCardButtonStyle())
-                            .heroSource(id: item.id)
                         }
                     }
+                    .environment(\.heroScope, "bibliothek")
                 }
             }
             .padding(.horizontal, PageInsets.horizontal)
@@ -596,11 +593,9 @@ struct SearchView: View {
 
                 ForEach(results) { group in
                     MediaRow(title: "\(group.ref.title) // \(group.ref.addon.manifest.name)", items: group.metas) { meta in
-                        NavigationLink(value: MetaRoute(meta)) {
+                        TitleLink(route: MetaRoute(meta)) {
                             PosterCard(title: meta.name, poster: meta.poster, shape: meta.posterShape)
                         }
-                        .buttonStyle(SignalCardButtonStyle())
-                        .heroSource(id: meta.id)
                     }
                 }
             }

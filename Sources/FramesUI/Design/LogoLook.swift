@@ -8,6 +8,13 @@ import FramesCore
 /// Beide Bilder kommen aus demselben Zwischenspeicher wie die Anzeige, werden also nicht doppelt geladen.
 actor LogoAnalyzer {
     static let shared = LogoAnalyzer()
+    /// Fertig beschnittene Logos, ohne Warten lesbar: so steht ein Logo beim zweiten Mal sofort da,
+    /// auch mitten in einem Übergang.
+    private nonisolated static let ready = NSCache<NSURL, CGImage>()
+
+    nonisolated static func readyLogo(_ url: URL) -> CGImage? {
+        ready.object(forKey: url as NSURL)
+    }
 
     private var logos: [URL: Double] = [:]
     private var trimmedLogos: [URL: CGImage] = [:]
@@ -32,6 +39,7 @@ actor LogoAnalyzer {
         if let cached = trimmedLogos[url] { return cached }
         guard let data = await Self.data(url), let image = Self.trimmed(data) else { return nil }
         trimmedLogos[url] = image
+        Self.ready.setObject(image, forKey: url as NSURL)
         return image
     }
 

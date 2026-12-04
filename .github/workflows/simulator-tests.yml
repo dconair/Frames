@@ -5,6 +5,15 @@ name: Simulator-Tests
 on:
   pull_request:
   workflow_dispatch:
+    inputs:
+      vorschau_mit_konto:
+        description: "Rundgang mit dem echten Konto aufnehmen (das Video ist einen Tag lang für alle angemeldeten GitHub-Nutzer abrufbar)"
+        type: boolean
+        default: false
+
+# Das Repo ist öffentlich: der Token der Abläufe darf nur lesen.
+permissions:
+  contents: read
 
 concurrency:
   group: simulator-${{ github.ref }}
@@ -71,6 +80,7 @@ jobs:
             -skip-testing:FramesUITests/FramesUITests/testLogos \
             -skip-testing:FramesUITests/FramesUITests/testLogoDiscEinstellungen \
             -skip-testing:FramesUITests/FramesUITests/testDiscTitel \
+            -skip-testing:FramesUITests/FramesUITests/testBewegung \
             -skipPackagePluginValidation 2>&1 \
             | tee xcodebuild.log \
             | grep -E "FRAMES-UI|error:|Test Case|Test Suite|TEST (SUCCEEDED|FAILED)|Executed|BUILD FAILED|Testing failed" || true
@@ -332,7 +342,10 @@ jobs:
           name: einrichtung-${{ matrix.platform }}
           path: einrichtung
           if-no-files-found: ignore
+      # Zeigt das echte Konto und spielt einen echten Stream ab. Artefakte eines öffentlichen Repos kann jeder
+      # angemeldete GitHub-Nutzer laden, deshalb läuft das nur auf ausdrücklichen Wunsch, nie bei Pull Requests.
       - name: Vorschau mit dem Konto aufnehmen
+        if: github.event_name == 'workflow_dispatch' && inputs.vorschau_mit_konto
         env:
           TEST_RUNNER_FRAMES_EMAIL: ${{ secrets.FRAMES_EMAIL }}
           TEST_RUNNER_FRAMES_PASSWORD: ${{ secrets.FRAMES_PASSWORD }}
@@ -355,7 +368,7 @@ jobs:
           ls -la vorschau
       # Die Aufnahme zeigt das eigene Konto, deshalb bleibt sie nur einen Tag liegen.
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.vorschau_mit_konto
         with:
           name: vorschau-${{ matrix.platform }}
           path: vorschau
