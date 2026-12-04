@@ -414,6 +414,15 @@ struct SpinningDisc: View {
     }
 }
 
+/// Aufbau wie bei einer gepressten Disc, in Anteilen des Radius:
+/// Loch bis 0,125, klare Nabe bis 0,26, Spiegelring bis 0,36, Aufdruck bis 0,975, klarer Rand.
+private enum DiscZones {
+    static let hole: CGFloat = 0.125
+    static let hub: CGFloat = 0.26
+    static let mirror: CGFloat = 0.36
+    static let print: CGFloat = 0.975
+}
+
 private struct DiscFace: View {
     let label: DiscLabel
     let look: DiscLook
@@ -421,36 +430,52 @@ private struct DiscFace: View {
 
     private var usesScan: Bool { look.print == .scan && label.discArt != nil }
 
-    private var sheen: Double {
-        if usesScan { return 0.15 }
-        return look.print == .data ? 0.6 : 0.2
-    }
-
     var body: some View {
         ZStack {
-            Circle()
-                .fill(Color.black.opacity(0.55))
-                .blur(radius: 10)
-                .scaleEffect(0.96)
-                .offset(y: 8)
-            DiscRing(inner: 0.125)
-                .fill(silver, style: FillStyle(eoFill: true))
-            printed
-                .rotationEffect(.degrees(angle))
-            // Regenbogen und Glanz stehen still, nur der Aufdruck darunter dreht sich.
-            DiscRing(inner: 0.27, outer: 0.986)
-                .fill(AngularGradient(colors: Self.rainbow, center: .center, angle: .degrees(20)), style: FillStyle(eoFill: true))
-                .opacity(sheen)
-            DiscRing(inner: 0.27, outer: 0.986)
+            // Schatten auf dem Untergrund.
+            DiscRing(inner: DiscZones.hole)
+                .fill(Color.black.opacity(0.55), style: FillStyle(eoFill: true))
+                .blur(radius: 9)
+                .offset(y: 7)
+            // Klarer Kunststoff: Nabe und Außenrand.
+            DiscRing(inner: DiscZones.hole)
+                .fill(Color(white: 0.78, opacity: 0.32), style: FillStyle(eoFill: true))
+            // Spiegelnde Schicht. Bei der Datenseite reicht sie bis an den Rand.
+            DiscRing(inner: DiscZones.hub, outer: look.print == .data && !usesScan ? DiscZones.print : DiscZones.mirror)
+                .fill(mirror, style: FillStyle(eoFill: true))
+            Group {
+                if usesScan {
+                    QuietImage(url: label.discArt, mode: .fit)
+                        .frame(width: 300, height: 300)
+                        .mask(DiscRing(inner: DiscZones.hub).fill(style: FillStyle(eoFill: true)))
+                } else if look.print == .data {
+                    engraving
+                } else {
+                    engraving
+                    coverPrint
+                }
+            }
+            .rotationEffect(.degrees(angle))
+            // Licht: auf dem Spiegel ein Regenbogen, auf dem Aufdruck nur ein matter Glanz.
+            if look.print == .data && !usesScan {
+                DiscRing(inner: DiscZones.hub, outer: DiscZones.print)
+                    .fill(AngularGradient(colors: Self.rainbow, center: .center, angle: .degrees(20)), style: FillStyle(eoFill: true))
+                    .opacity(0.5)
+            } else {
+                DiscRing(inner: DiscZones.hub, outer: DiscZones.mirror)
+                    .fill(AngularGradient(colors: Self.rainbow, center: .center, angle: .degrees(20)), style: FillStyle(eoFill: true))
+                    .opacity(0.35)
+            }
+            DiscRing(inner: DiscZones.hole)
                 .fill(LinearGradient(
                     stops: [
-                        .init(color: .white.opacity(0.5), location: 0), .init(color: .white.opacity(0), location: 0.3),
-                        .init(color: .white.opacity(0), location: 0.62), .init(color: .white.opacity(0.2), location: 0.78),
-                        .init(color: .white.opacity(0), location: 0.9),
+                        .init(color: .white.opacity(0.28), location: 0), .init(color: .white.opacity(0), location: 0.35),
+                        .init(color: .white.opacity(0), location: 0.7), .init(color: .white.opacity(0.1), location: 0.85),
+                        .init(color: .white.opacity(0), location: 1),
                     ],
                     startPoint: .topLeading, endPoint: .bottomTrailing
                 ), style: FillStyle(eoFill: true))
-            hub
+            edges
         }
         .frame(width: 300, height: 300)
         .compositingGroup()
@@ -459,42 +484,38 @@ private struct DiscFace: View {
     static let rainbow: [Color] = ([0xFFC6E4, 0xBFEAFF, 0xFFF4B8, 0xD3C2FF, 0xB4F3D8, 0xFFC6E4, 0xBFEAFF, 0xFFF4B8, 0xD3C2FF, 0xB4F3D8, 0xFFC6E4] as [UInt32])
         .map { Color(hex: $0) }
 
-    private var silver: RadialGradient {
-        RadialGradient(
-            stops: [
-                .init(color: Color(white: 0.85, opacity: 0.18), location: 0),
-                .init(color: Color(white: 0.85, opacity: 0.18), location: 0.266),
-                .init(color: Color(hex: 0xC3C9D1), location: 0.27),
-                .init(color: Color(hex: 0xE8ECF1), location: 0.55),
-                .init(color: Color(hex: 0xB5BBC4), location: 0.92),
-                .init(color: Color(hex: 0xF4F6F9), location: 0.976),
-                .init(color: Color(hex: 0x868C95), location: 0.992),
-                .init(color: Color(hex: 0x868C95, opacity: 0), location: 1),
-            ],
-            center: .center, startRadius: 0, endRadius: 150
+    private var mirror: AngularGradient {
+        AngularGradient(
+            colors: [Color(hex: 0xD9DEE4), Color(hex: 0x9EA5AE), Color(hex: 0xF2F4F7), Color(hex: 0xA9B0B9), Color(hex: 0xE4E8EC), Color(hex: 0x959CA6), Color(hex: 0xD9DEE4)],
+            center: .center
         )
     }
 
-    @ViewBuilder
-    private var printed: some View {
-        if usesScan {
-            QuietImage(url: label.discArt, mode: .fit)
-                .frame(width: 300, height: 300)
-                .clipShape(Circle())
-        } else if look.print == .data {
-            CurvedText(
-                text: "\(label.title.uppercased()) · \(look.uhd ? "BD-66" : "BD-50") · L0+L1 · IFPI L123 · MADE IN EU",
-                radius: 62, size: 5, top: true, color: Color(hex: 0x282E38, opacity: 0.75)
-            )
-        } else {
-            coverPrint
-        }
+    /// Eingeprägte Kennung im Spiegelring, wie bei jeder gepressten Disc.
+    private var engraving: some View {
+        CurvedText(
+            text: "\(look.uhd ? "BD-66" : "BD-50") · IFPI L\(label.title.unicodeScalars.reduce(0) { $0 + Int($1.value) } % 900 + 100) · \(label.title.uppercased().prefix(18)) · 1",
+            radius: 46.5, size: 3.6, top: true, color: Color(hex: 0x3C434D, opacity: 0.7)
+        )
     }
 
+    /// Kanten: Loch, Stapelring, Ende des Spiegels und der Außenrand.
+    private var edges: some View {
+        ZStack {
+            Circle().stroke(Color.white.opacity(0.55), lineWidth: 0.8).frame(width: 300 * DiscZones.hole, height: 300 * DiscZones.hole)
+            Circle().stroke(Color.white.opacity(0.28), lineWidth: 2.2).frame(width: 300 * 0.2, height: 300 * 0.2)
+            Circle().stroke(Color.black.opacity(0.18), lineWidth: 0.6).frame(width: 300 * DiscZones.hub, height: 300 * DiscZones.hub)
+            Circle().stroke(Color.white.opacity(0.35), lineWidth: 0.8).frame(width: 300 - 1, height: 300 - 1)
+        }
+        .allowsHitTesting(false)
+    }
+
+    /// Ganzflächiger Druck wie auf einer Kauf-Disc: Szenenbild, oben das Logo, unten Format, Freigabe und Studio,
+    /// am Rand der Rechtehinweis. Alles liegt im Druckbereich zwischen Spiegelring und Rand.
     private var coverPrint: some View {
         ZStack {
             ZStack {
-                Color(hex: 0x15120F)
+                Color(hex: 0x0E0C0A)
                 if let backdrop = label.backdrop {
                     QuietImage(url: backdrop)
                         .frame(width: 300, height: 300)
@@ -502,75 +523,70 @@ private struct DiscFace: View {
                 } else {
                     QuietImage(url: label.poster)
                         .frame(width: 300, height: 450)
-                        .offset(y: 30)
+                        .offset(y: 40)
                 }
-                RadialGradient(colors: [.clear, .black.opacity(0.5)], center: .center, startRadius: 50, endRadius: 150)
                 LinearGradient(
-                    stops: [.init(color: .clear, location: 0.55), .init(color: Color(hex: 0x0B0806, opacity: 0.62), location: 0.72)],
+                    stops: [
+                        .init(color: .black.opacity(0.45), location: 0), .init(color: .clear, location: 0.36),
+                        .init(color: .clear, location: 0.6), .init(color: .black.opacity(0.7), location: 0.86),
+                        .init(color: .black.opacity(0.8), location: 1),
+                    ],
                     startPoint: .top, endPoint: .bottom
                 )
             }
             .frame(width: 300, height: 300)
-            .mask(DiscRing(inner: 0.27, outer: 0.974).fill(style: FillStyle(eoFill: true)))
+            .mask(DiscRing(inner: DiscZones.mirror, outer: DiscZones.print).fill(style: FillStyle(eoFill: true)))
 
-            DiscTitle(label: label, maxWidth: 170, maxHeight: 40, fontSize: 20)
-                .position(x: 150, y: label.season == nil ? 84 : 80)
+            DiscTitle(label: label, maxWidth: 150, maxHeight: 44, fontSize: 18)
+                .position(x: 150, y: label.season == nil ? 64 : 58)
             if let line = label.seasonLine {
-                Text(line).font(DiscFont.sans(7, .medium)).tracking(2.4).foregroundStyle(.white)
-                    .position(x: 150, y: 106)
+                Text(line).font(DiscFont.sans(6.5, .medium)).tracking(2.4).foregroundStyle(.white)
+                    .position(x: 150, y: 86)
             }
 
-            HStack(spacing: 5) {
-                Text(look.uhd ? "4K ULTRA HD" : "BLU-RAY DISC")
-                    .font(DiscFont.sans(7.2, .bold))
-                    .tracking(0.6)
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 5)
-                    .frame(height: 14)
-                    .background(look.blackCase ? Color(hex: 0x0B0B0C) : Color(hex: 0x1D5FD1), in: RoundedRectangle(cornerRadius: 1.5))
-                    .overlay { RoundedRectangle(cornerRadius: 1.5).stroke(Color.white.opacity(0.7), lineWidth: 0.6) }
+            formatMark
+                .position(x: 150, y: 220)
+            HStack(spacing: 0) {
                 if let rating = label.rating {
-                    RatingBadge(rating: rating, size: 14)
+                    RatingBadge(rating: rating, size: 15)
                 }
-                if let minutes = label.runtimeMinutes {
-                    Text("\(minutes) MIN").font(DiscFont.mono(7.2)).foregroundStyle(.white)
+                Spacer(minLength: 0)
+                if let studio = label.studio {
+                    Text(studio.uppercased())
+                        .font(DiscFont.condensed(7, .semibold))
+                        .tracking(1.2)
+                        .foregroundStyle(.white.opacity(0.92))
+                        .lineLimit(2)
+                        .multilineTextAlignment(.trailing)
+                        .frame(width: 56, alignment: .trailing)
                 }
             }
-            .position(x: 150, y: 222)
-
-            Text(look.format)
-                .font(DiscFont.mono(5.4))
-                .foregroundStyle(.white.opacity(0.85))
-                .position(x: 150, y: 240)
-            if let director = label.director {
-                Text("EIN FILM VON \(director.uppercased())")
-                    .font(DiscFont.condensed(6.2, .medium))
-                    .tracking(1.2)
-                    .foregroundStyle(.white.opacity(0.85))
-                    .lineLimit(1)
-                    .frame(width: 170)
-                    .position(x: 150, y: 251)
-            }
+            .frame(width: 150)
+            .position(x: 150, y: 244)
             CurvedText(
-                text: "© \(label.year ?? "") \(label.studio?.uppercased() ?? "") · ALLE RECHTE VORBEHALTEN · KOPIEREN UND VERLEIHEN UNTERSAGT",
-                radius: 134, size: 4.6, top: false
-            )
-            CurvedText(
-                text: "\(look.uhd ? "BD-66" : "BD-50") · DUAL LAYER · REGION B\(label.season.map { " · DISC \($0)" } ?? " · DISC 1")",
-                radius: 125, size: 4.6, top: true
+                text: "© \(label.year ?? "") \(label.studio?.uppercased() ?? "") · ALLE RECHTE VORBEHALTEN",
+                radius: 137, size: 3.8, top: false, color: .white.opacity(0.7)
             )
         }
         .frame(width: 300, height: 300)
     }
 
-    private var hub: some View {
-        ZStack {
-            Circle().stroke(Color.white.opacity(0.55), lineWidth: 1.4).frame(width: 75, height: 75)
-            Circle().stroke(Color.white.opacity(0.35), lineWidth: 1).frame(width: 108, height: 108)
-            Circle().stroke(Color.white.opacity(0.4), lineWidth: 2.2).frame(width: 128, height: 128)
-            Circle().stroke(Color.white.opacity(0.5), lineWidth: 0.8).frame(width: 161, height: 161)
+    /// Formatzeichen wie auf dem Etikett: „4K ULTRA HD“ oder „BLU-RAY DISC“.
+    private var formatMark: some View {
+        HStack(spacing: 3) {
+            if look.uhd {
+                Text("4K").font(DiscFont.sans(10, .bold))
+                VStack(alignment: .leading, spacing: -1) {
+                    Text("ULTRA").font(DiscFont.sans(4.2, .bold)).tracking(0.6)
+                    Text("HD").font(DiscFont.sans(4.2, .bold)).tracking(0.6)
+                }
+            } else {
+                Text("BLU-RAY").font(DiscFont.sans(6.4, .bold)).tracking(0.4)
+                Text("DISC").font(DiscFont.sans(6.4, .medium)).tracking(0.4)
+            }
         }
-        .allowsHitTesting(false)
+        .foregroundStyle(.white)
+        .shadow(color: .black.opacity(0.6), radius: 2)
     }
 }
 

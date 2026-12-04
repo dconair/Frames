@@ -362,15 +362,18 @@ private struct PlayerStage: View {
 
             #if !os(tvOS)
             HStack(spacing: Signal.pt(28)) {
+                // Die Beschriftung bleibt in einer Zeile, auch wenn in der Mitte die Disc Platz braucht.
                 Button("«  \(model.settings.skipBackward.label)") { skip(.backward) }
                     .buttonStyle(SignalButtonStyle())
+                    .lineLimit(1)
+                    .fixedSize()
                 if pauseStyle == .center, isPausedOnPicture, let label = disc.label {
                     Button {
                         session.togglePlay()
                         scheduleHide()
                     } label: {
                         PauseCenterDisc(
-                            label: label, look: discLook, diameter: max(110, Signal.pt(250)),
+                            label: label, look: discLook, diameter: max(104, Signal.pt(210)),
                             period: model.settings.discSpeed.seconds, caption: "▶  WEITER"
                         )
                     }
@@ -385,6 +388,8 @@ private struct PlayerStage: View {
                 }
                 Button("\(model.settings.skipForward.label)  »") { skip(.forward) }
                     .buttonStyle(SignalButtonStyle())
+                    .lineLimit(1)
+                    .fixedSize()
             }
             Spacer(minLength: 0)
             #endif
