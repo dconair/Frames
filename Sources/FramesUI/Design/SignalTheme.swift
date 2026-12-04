@@ -5,7 +5,10 @@ import CoreText
 /// Ein Farbschema für die ganze App. Jedes Schema bringt Flächen, Text, Signalfarbe mit Verlauf,
 /// die Stärke des Leuchtens und die beiden Farbcodes für Bild und Ton mit. Limette ist der Standard.
 public enum SignalColorTheme: String, CaseIterable, Identifiable, Sendable {
-    case limette, bernstein, signalrot, kobalt, phosphor, neon, graphit, papier
+    case limette, bernstein, signalrot, kobalt, phosphor, neon, graphit
+    // Dunkle Schemata der zweiten Runde.
+    case oled, mitternacht, petrol, kupfer, aurora, karmin
+    case papier
 
     public var id: String { rawValue }
 
@@ -18,6 +21,12 @@ public enum SignalColorTheme: String, CaseIterable, Identifiable, Sendable {
         case .phosphor: return "PHOSPHOR"
         case .neon: return "NEON"
         case .graphit: return "GRAPHIT"
+        case .oled: return "OLED"
+        case .mitternacht: return "MITTERNACHT"
+        case .petrol: return "PETROL"
+        case .kupfer: return "KUPFER"
+        case .aurora: return "AURORA"
+        case .karmin: return "KARMIN"
         case .papier: return "PAPIER"
         }
     }
@@ -32,6 +41,12 @@ public enum SignalColorTheme: String, CaseIterable, Identifiable, Sendable {
         case .phosphor: return "TERMINAL"
         case .neon: return "LEUCHTEND"
         case .graphit: return "OHNE FARBE"
+        case .oled: return "TIEFSCHWARZ"
+        case .mitternacht: return "INDIGO"
+        case .petrol: return "TIEFSEE"
+        case .kupfer: return "GEDÄMPFT"
+        case .aurora: return "VIOLETT"
+        case .karmin: return "KINO"
         case .papier: return "HELL"
         }
     }
@@ -97,6 +112,55 @@ public enum SignalColorTheme: String, CaseIterable, Identifiable, Sendable {
                 accent: 0xF2F2F0, accentTop: 0xFFFFFF, accentBottom: 0xD6D6D2, onAccent: 0x0D0D0E,
                 picture: 0xC9BFEA, sound: 0xB5DDE0, glow: 0.2
             )
+        case .oled:
+            // Echtes Schwarz für OLED-Fernseher: Flächen heben sich nur über Linien ab, nicht über Grau.
+            return SignalColors(
+                background: 0x000000, panelTop: 0x15161A, panelBottom: 0x08080A, panelActive: 0x131418,
+                sidebarTop: 0x050506, sidebarBottom: 0x000000, line: 0x22242A, border: 0x3E424B,
+                text: 0xF2F3F5, textSoft: 0xC9CDD4, textMuted: 0x9AA0AA,
+                accent: 0x8FE3FF, accentTop: 0xB4EEFF, accentBottom: 0x5CCCF2, onAccent: 0x00131A,
+                picture: 0xB39CFF, sound: 0x7DF0C4, glow: 0.4
+            )
+        case .mitternacht:
+            return SignalColors(
+                background: 0x0B0C1A, panelTop: 0x1D1F38, panelBottom: 0x101123, panelActive: 0x1A1C33,
+                sidebarTop: 0x14152B, sidebarBottom: 0x0A0B18, line: 0x262946, border: 0x464A78,
+                text: 0xE9EAF7, textSoft: 0xC4C6E2, textMuted: 0xA1A4C6,
+                accent: 0x9A8CFF, accentTop: 0xB6ABFF, accentBottom: 0x7D6CF2, onAccent: 0x0C0824,
+                picture: 0xFF9BD2, sound: 0x6FE3E8, glow: 0.45
+            )
+        case .petrol:
+            return SignalColors(
+                background: 0x071214, panelTop: 0x15292C, panelBottom: 0x0B1A1C, panelActive: 0x132528,
+                sidebarTop: 0x0F2022, sidebarBottom: 0x061012, line: 0x1C3336, border: 0x3A5B5F,
+                text: 0xE1F0EF, textSoft: 0xBAD3D1, textMuted: 0x97B4B1,
+                accent: 0x2EE6CF, accentTop: 0x6CF5E2, accentBottom: 0x14C4AE, onAccent: 0x021412,
+                picture: 0xF2C66D, sound: 0x8FB8FF, glow: 0.4
+            )
+        case .kupfer:
+            return SignalColors(
+                background: 0x120D0B, panelTop: 0x2A1E19, panelBottom: 0x18110E, panelActive: 0x261B17,
+                sidebarTop: 0x1E1512, sidebarBottom: 0x100B09, line: 0x35271F, border: 0x5E4639,
+                text: 0xF2E8E2, textSoft: 0xD6C5BB, textMuted: 0xB6A296,
+                accent: 0xE8875A, accentTop: 0xF4A47D, accentBottom: 0xCC6A3D, onAccent: 0x1A0B04,
+                picture: 0xD9A6FF, sound: 0x77D4C4, glow: 0.35
+            )
+        case .aurora:
+            return SignalColors(
+                background: 0x0D0A14, panelTop: 0x221B33, panelBottom: 0x140F1E, panelActive: 0x1F182E,
+                sidebarTop: 0x181225, sidebarBottom: 0x0B0811, line: 0x2C2440, border: 0x4F4370,
+                text: 0xEFEAF7, textSoft: 0xCEC5E0, textMuted: 0xADA2C4,
+                accent: 0x7CF5B4, accentTop: 0xA6FFCF, accentBottom: 0x52DE94, onAccent: 0x04170C,
+                picture: 0xC59CFF, sound: 0x6FC8FF, glow: 0.45
+            )
+        case .karmin:
+            return SignalColors(
+                background: 0x100A0C, panelTop: 0x28181D, panelBottom: 0x170E11, panelActive: 0x24151A,
+                sidebarTop: 0x1C1014, sidebarBottom: 0x0E0809, line: 0x33212A, border: 0x5A3C47,
+                text: 0xF4E9EC, textSoft: 0xD8C3C9, textMuted: 0xB79EA6,
+                accent: 0xFF3D6E, accentTop: 0xFF6E92, accentBottom: 0xE01F52, onAccent: 0x1A0309,
+                picture: 0xFFC46B, sound: 0x7AD8FF, glow: 0.45
+            )
         case .papier:
             return SignalColors(
                 background: 0xECEAE4, panelTop: 0xF8F7F3, panelBottom: 0xE9E6DF, panelActive: 0xFFFFFF,
@@ -160,6 +224,19 @@ public enum SignalButtonLook: String, CaseIterable, Sendable {
     }
 }
 
+/// Kacheln auf Home. „Poster“ sind die hohen Cover, „Breit“ arbeitet wie Google TV mit Szenenbildern
+/// und Logos und setzt oben eine große Bühne mit wechselnden Titeln.
+public enum SignalHomeLayout: String, CaseIterable, Sendable {
+    case poster, landscape
+
+    public var label: String {
+        switch self {
+        case .poster: return "POSTER"
+        case .landscape: return "BREIT"
+        }
+    }
+}
+
 /// Das gewählte Erscheinungsbild. Views, die Farben oder Schriften aus `Signal` lesen,
 /// zeichnen sich bei einer Änderung von selbst neu. Die Wahl bleibt über Neustarts erhalten.
 @Observable
@@ -169,10 +246,12 @@ public final class SignalAppearance: @unchecked Sendable {
     private static let themeKey = "frames.appearance.theme"
     private static let typefaceKey = "frames.appearance.typeface"
     private static let buttonLookKey = "frames.appearance.buttonLook"
+    private static let homeLayoutKey = "frames.appearance.homeLayout"
 
     private var storedTheme: SignalColorTheme
     private var storedTypeface: SignalTypeface
     private var storedButtonLook: SignalButtonLook
+    private var storedHomeLayout: SignalHomeLayout
 
     /// Wahr, solange der Player zu sehen ist. Dann gelten die dunklen Bühnenfarben des Schemas.
     public var isOnStage = false
@@ -188,6 +267,14 @@ public final class SignalAppearance: @unchecked Sendable {
         set {
             storedButtonLook = newValue
             UserDefaults.standard.set(newValue.rawValue, forKey: Self.buttonLookKey)
+        }
+    }
+
+    public var homeLayout: SignalHomeLayout {
+        get { storedHomeLayout }
+        set {
+            storedHomeLayout = newValue
+            UserDefaults.standard.set(newValue.rawValue, forKey: Self.homeLayoutKey)
         }
     }
 
@@ -218,6 +305,15 @@ public final class SignalAppearance: @unchecked Sendable {
             theme = forced
         }
         #endif
+        var layout = defaults.string(forKey: Self.homeLayoutKey).flatMap(SignalHomeLayout.init(rawValue:)) ?? .poster
+        #if DEBUG
+        // `-frames-home landscape` startet mit breiten Kacheln.
+        if let index = arguments.firstIndex(of: "-frames-home"), index + 1 < arguments.count,
+           let forced = SignalHomeLayout(rawValue: arguments[index + 1]) {
+            layout = forced
+        }
+        #endif
+        storedHomeLayout = layout
         storedTheme = theme
         storedTypeface = defaults.string(forKey: Self.typefaceKey).flatMap(SignalTypeface.init(rawValue:)) ?? .standard
         // Standard bleibt der kantige Signal-Look, die Kapsel ist in den Einstellungen wählbar.
@@ -266,7 +362,7 @@ public enum Signal {
     /// und Durchklicken flüssig, statt bei jedem Wechsel neu anzusetzen.
     public enum Motion {
         /// Fokus gleitet weiter und setzt mit einem Hauch Nachschwingen auf.
-        public static let focus = Animation.spring(duration: 0.38, bounce: 0.18)
+        public static let focus = Animation.spring(duration: 0.36, bounce: 0.24)
         /// Tafeln und Seiten gleiten herein und blenden dabei auf. Ohne Nachschwingen, ruhig.
         public static let sheet = Animation.spring(duration: 0.5, bounce: 0.06)
         /// Tasten geben beim Drücken schnell nach und federn beim Loslassen zurück.
@@ -275,6 +371,14 @@ public enum Signal {
         public static let select = Animation.spring(duration: 0.42, bounce: 0.2)
         /// Inhalte, die nachgeladen erscheinen: Poster, Reihen, Bilder.
         public static let appear = Animation.spring(duration: 0.6, bounce: 0)
+        /// Große Auftritte: die Bühne auf Home, der Einstieg in die Detailseite. Schnell los, weich aus, ein Hauch Schwung.
+        public static let hero = Animation.spring(duration: 0.72, bounce: 0.14)
+        /// Elemente, die nacheinander einsetzen: jedes folgende 70 ms später, wie eine kleine Welle.
+        public static func staggered(_ index: Int) -> Animation {
+            Animation.spring(duration: 0.64, bounce: 0.16).delay(Double(index) * 0.07)
+        }
+        /// Langsames Heranfahren an Hintergrundbilder, wie bei Apple TV.
+        public static let drift = Animation.easeInOut(duration: 24).repeatForever(autoreverses: true)
         /// Die fokussierte Kachel wächst auf 106 %.
         public static let focusScale: CGFloat = 1.06
         /// Gedrückte Tasten und Kacheln geben auf 96 % nach.

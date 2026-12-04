@@ -97,9 +97,10 @@ struct StreamsView: View {
             guard playable == nil else { return }
             let all: [SourcedStream]
             if let sample = TestHooks.sampleStreams {
-                all = sample
+                // Die Beispielliste, davor was ein verbundener Jellyfin-Server zu dem Titel hat.
+                all = await model.jellyfinStreams(type: route.item.type, id: route.item.videoId, name: route.item.name, year: route.item.year) + sample
             } else {
-                all = await model.streams(type: route.item.type, id: route.item.videoId)
+                all = await model.streams(type: route.item.type, id: route.item.videoId, name: route.item.name, year: route.item.year)
             }
             let ranked = StreamRanker.ranked(all, preferences: model.settings)
             withAnimation(Signal.Motion.sheet) {

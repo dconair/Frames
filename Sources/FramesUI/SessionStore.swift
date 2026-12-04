@@ -52,6 +52,25 @@ public struct SessionStore: Sendable {
 
     public func saveRealDebrid(_ credentials: RealDebridCredentials?) { save(credentials, account: "realdebrid") }
 
+    /// Jellyfin-Server mit Zugangstoken. Das Passwort wird nie gespeichert.
+    public func loadJellyfin() -> JellyfinServer? { load(JellyfinServer.self, account: "jellyfin") }
+
+    public func saveJellyfin(_ server: JellyfinServer?) { save(server, account: "jellyfin") }
+
+    /// Eigener TMDB-Schlüssel für Logos und Hintergründe, optional.
+    public func loadTMDBKey() -> String? { load(String.self, account: "tmdb") }
+
+    public func saveTMDBKey(_ key: String?) { save(key, account: "tmdb") }
+
+    /// Kennung dieses Geräts für Jellyfin. Bleibt über Neustarts gleich.
+    public var deviceID: String {
+        let key = "frames.deviceID"
+        if let id = UserDefaults.standard.string(forKey: key) { return id }
+        let id = UUID().uuidString
+        UserDefaults.standard.set(id, forKey: key)
+        return id
+    }
+
     /// Ob die Ersteinrichtung einmal durchlaufen wurde. Danach startet die App direkt in Home.
     public var isSetupCompleted: Bool {
         get { UserDefaults.standard.bool(forKey: setupKey) }

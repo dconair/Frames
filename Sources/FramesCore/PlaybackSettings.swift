@@ -9,10 +9,28 @@ public enum SkipInterval: Int, Codable, Sendable, CaseIterable, Identifiable {
     public var label: String { "\(rawValue) S" }
 }
 
+/// Wie Frames mit Intro oder Rückblick umgeht. „Automatisch“ zeigt die Taste mit einem Verlauf, der sich
+/// bis zum Sprung füllt. Man kann früher springen oder „Ansehen“ wählen und bleibt dann im Abschnitt.
 public enum IntroSkipMode: String, Codable, Sendable, CaseIterable, Identifiable {
     case showButton, automatic, off
 
     public var id: String { rawValue }
+
+    public var label: String {
+        switch self {
+        case .automatic: return "AUTOMATISCH"
+        case .showButton: return "NUR TASTE"
+        case .off: return "AUS"
+        }
+    }
+}
+
+/// Wartezeit, bis automatisch übersprungen wird. So lange füllt sich die Taste.
+public enum AutoSkipDelay: Int, Codable, Sendable, CaseIterable, Identifiable {
+    case three = 3, five = 5, eight = 8, twelve = 12
+
+    public var id: Int { rawValue }
+    public var label: String { "\(rawValue) S" }
 }
 
 /// Alles, was unter Einstellungen › Wiedergabe steht.
@@ -20,7 +38,10 @@ public struct PlaybackSettings: Codable, Sendable, Hashable {
     public var skipForward: SkipInterval = .ten
     public var skipBackward: SkipInterval = .ten
     public var scrubPreview: Bool = true
-    public var introSkip: IntroSkipMode = .showButton
+    /// Intro und Rückblick getrennt: wer den Rückblick sehen will, das Intro aber nicht, stellt es so ein.
+    public var introSkip: IntroSkipMode = .automatic
+    public var recapSkip: IntroSkipMode = .automatic
+    public var autoSkipDelay: AutoSkipDelay = .five
     public var autoplayNextEpisode: Bool = true
     public var maxResolution: StreamInfo.Resolution = .uhd
     public var preferDolbyVision: Bool = true
@@ -40,6 +61,9 @@ public struct PlaybackSettings: Codable, Sendable, Hashable {
         skipBackward = c.value("skipBackward") ?? defaults.skipBackward
         scrubPreview = c.bool("scrubPreview") ?? defaults.scrubPreview
         introSkip = c.value("introSkip") ?? defaults.introSkip
+        // Ältere Versionen kannten nur eine Einstellung für beides.
+        recapSkip = c.value("recapSkip") ?? c.value("introSkip") ?? defaults.recapSkip
+        autoSkipDelay = c.value("autoSkipDelay") ?? defaults.autoSkipDelay
         autoplayNextEpisode = c.bool("autoplayNextEpisode") ?? defaults.autoplayNextEpisode
         maxResolution = c.value("maxResolution") ?? defaults.maxResolution
         preferDolbyVision = c.bool("preferDolbyVision") ?? defaults.preferDolbyVision
@@ -47,6 +71,17 @@ public struct PlaybackSettings: Codable, Sendable, Hashable {
         subtitleLanguage = c.string("subtitleLanguage")
         streamSort = c.value("streamSort") ?? defaults.streamSort
         streamFilter = c.value("streamFilter") ?? defaults.streamFilter
+    }
+}
+
+extension PlaybackSettings {
+    /// Was für diesen Abschnitt gilt. Abspann und Vorschau regelt die Karte „Nächste Folge“.
+    public func skipMode(for kind: SegmentKind) -> IntroSkipMode {
+        switch kind {
+        case .intro: return introSkip
+        case .recap: return recapSkip
+        case .credits, .preview: return .off
+        }
     }
 }
 
