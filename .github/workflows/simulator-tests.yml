@@ -420,7 +420,7 @@ jobs:
       - name: Logos und Disc aufnehmen
         run: |
           mkdir -p logos-disc
-          for test in testDisc testDiscTitel testLogoDiscEinstellungen; do
+          for test in testDisc testDiscTitel testLogos testLogoDiscEinstellungen; do
             xcrun simctl io "$UDID" recordVideo --codec h264 --force "logos-disc/$test-iPad.mp4" &
             AUFNAHME=$!
             sleep 3

@@ -114,10 +114,14 @@ private struct DiscTitle: View {
     let maxWidth: CGFloat
     let maxHeight: CGFloat
     var fontSize: CGFloat = 24
+    /// Ohne durchsichtigen Rand, damit das Logo wirklich mittig steht.
+    @State private var trimmed: (url: URL, image: CGImage)?
 
     var body: some View {
         Group {
-            if let logo = label.logo {
+            if let logo = label.logo, let trimmed, trimmed.url == logo {
+                Image(decorative: trimmed.image, scale: 1).resizable().aspectRatio(contentMode: .fit)
+            } else if let logo = label.logo {
                 AsyncImage(url: logo, transaction: Transaction(animation: Signal.Motion.appear)) { phase in
                     switch phase {
                     case .success(let image):
@@ -134,6 +138,10 @@ private struct DiscTitle: View {
         }
         .frame(maxWidth: maxWidth, maxHeight: maxHeight)
         .shadow(color: .black.opacity(0.7), radius: 6, y: 2)
+        .task(id: label.logo) {
+            guard let logo = label.logo, let image = await LogoAnalyzer.shared.trimmedLogo(logo), !Task.isCancelled else { return }
+            trimmed = (logo, image)
+        }
     }
 
     private var text: some View {

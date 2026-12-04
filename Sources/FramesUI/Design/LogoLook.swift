@@ -10,6 +10,7 @@ actor LogoAnalyzer {
     static let shared = LogoAnalyzer()
 
     private var logos: [URL: Double] = [:]
+    private var trimmedLogos: [URL: CGImage] = [:]
     private var backgrounds: [String: BackgroundStats] = [:]
 
     struct BackgroundStats: Sendable {
@@ -23,6 +24,15 @@ actor LogoAnalyzer {
         guard let data = await Self.data(url), let value = Self.logoLuminance(data) else { return nil }
         logos[url] = value
         return value
+    }
+
+    /// Das Logo ohne durchsichtigen Rand. Viele Logos haben links, rechts oder unten leere Fläche,
+    /// dann sitzt der Schriftzug sichtbar neben der Mitte. Zugeschnitten steht er dort, wo er hingehört.
+    func trimmedLogo(_ url: URL) async -> CGImage? {
+        if let cached = trimmedLogos[url] { return cached }
+        guard let data = await Self.data(url), let image = Self.trimmed(data) else { return nil }
+        trimmedLogos[url] = image
+        return image
     }
 
     /// Helligkeit und Unruhe im Bereich hinter dem Logo.
@@ -72,6 +82,32 @@ actor LogoAnalyzer {
             return true
         }
         return drawn ? (bytes, width, height) : nil
+    }
+
+    /// Schneidet den durchsichtigen Rand ab. Die Grenzen kommen aus einer kleinen Fassung, geschnitten wird das volle Bild.
+    static func trimmed(_ data: Data) -> CGImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let full = CGImageSourceCreateImageAtIndex(source, 0, nil),
+              let (bytes, width, height) = pixels(data, maxSize: 256) else { return nil }
+        var minX = width, minY = height, maxX = -1, maxY = -1
+        for y in 0..<height {
+            for x in 0..<width where bytes[(y * width + x) * 4 + 3] > 12 {
+                minX = min(minX, x)
+                maxX = max(maxX, x)
+                minY = min(minY, y)
+                maxY = max(maxY, y)
+            }
+        }
+        guard maxX >= minX, maxY >= minY else { return nil }
+        // Ein Pixel Luft, damit Kanten nicht abgeschnitten wirken. Im Puffer wie beim Zuschneiden steht die oberste Zeile vorn.
+        let sx = Double(full.width) / Double(width), sy = Double(full.height) / Double(height)
+        let rect = CGRect(
+            x: Double(max(0, minX - 1)) * sx,
+            y: Double(max(0, minY - 1)) * sy,
+            width: Double(min(width, maxX + 2) - max(0, minX - 1)) * sx,
+            height: Double(min(height, maxY + 2) - max(0, minY - 1)) * sy
+        ).integral
+        return full.cropping(to: rect) ?? full
     }
 
     /// Mittlere Helligkeit der sichtbaren Pixel, gewichtet mit ihrer Deckkraft.
@@ -144,14 +180,26 @@ struct LogoLook: ViewModifier {
             }
             .background {
                 if treatment.plate > 0 {
-                    RoundedRectangle(cornerRadius: 4, style: .continuous)
-                        .fill(.ultraThinMaterial)
-                        .overlay { RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color.black.opacity(treatment.plate)) }
-                        .overlay { RoundedRectangle(cornerRadius: 4, style: .continuous).stroke(Color.white.opacity(0.14), lineWidth: 1) }
-                        .environment(\.colorScheme, .dark)
-                        .padding(.horizontal, -Signal.pt(26))
-                        .padding(.vertical, -Signal.pt(16))
-                        .allowsHitTesting(false)
+                    // Mattes Glas ohne Kanten: in der Mitte voll, nach außen läuft es weich ins Bild aus.
+                    ZStack {
+                        Rectangle().fill(.ultraThinMaterial)
+                        Rectangle().fill(Color.black.opacity(treatment.plate))
+                    }
+                    .environment(\.colorScheme, .dark)
+                    .mask {
+                        EllipticalGradient(
+                            stops: [
+                                .init(color: .black, location: 0),
+                                .init(color: .black, location: 0.42),
+                                .init(color: .black.opacity(0.55), location: 0.7),
+                                .init(color: .clear, location: 1),
+                            ],
+                            center: .center, startRadiusFraction: 0, endRadiusFraction: 0.5
+                        )
+                    }
+                    .padding(.horizontal, -Signal.pt(90))
+                    .padding(.vertical, -Signal.pt(56))
+                    .allowsHitTesting(false)
                 }
             }
     }

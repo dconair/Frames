@@ -97,6 +97,8 @@ struct TitleLogo: View {
     @State private var index = 0
     @State private var gaveUp = false
     @State private var measured: LogoTreatment?
+    /// Das Logo ohne durchsichtigen Rand, sobald es geladen ist. So sitzt es wirklich mittig.
+    @State private var trimmed: (url: URL, image: CGImage)?
 
     /// Was für dieses Logo gilt: die feste Variante aus den Einstellungen oder das Ergebnis der Messung.
     private var treatment: LogoTreatment {
@@ -119,28 +121,21 @@ struct TitleLogo: View {
                 fallback
             } else {
                 let url = urls[min(index, urls.count - 1)]
-                AsyncImage(url: url, transaction: Transaction(animation: Signal.Motion.appear)) { phase in
-                    switch phase {
-                    case .success(let image):
-                        (treatment.tint ? image.renderingMode(.template) : image.renderingMode(.original))
-                            .resizable().aspectRatio(contentMode: .fit)
-                            .foregroundStyle(Color(white: 0.95))
-                            .modifier(LogoLook(treatment: treatment))
+                Group {
+                    if let trimmed, trimmed.url == url {
+                        logoImage(Image(decorative: trimmed.image, scale: 1))
                             .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: alignment.unitPoint)))
-                    case .failure:
-                        Color.clear.task(id: url) {
-                            if index + 1 < urls.count { index += 1 } else { gaveUp = true }
-                        }
-                    default:
-                        Color.clear.task(id: url) {
-                            try? await Task.sleep(for: artworkPatience)
-                            guard !Task.isCancelled, urls.indices.contains(index), urls[index] == url else { return }
-                            if index + 1 < urls.count { index += 1 } else { gaveUp = true }
-                        }
+                    } else {
+                        loading(url)
                     }
                 }
                 .frame(maxWidth: maxWidth, maxHeight: maxHeight, alignment: alignment)
                 .frame(height: maxHeight, alignment: alignment.vertical == .top ? .top : .bottom)
+                .task(id: url) {
+                    if let image = await LogoAnalyzer.shared.trimmedLogo(url), !Task.isCancelled {
+                        withAnimation(Signal.Motion.appear) { trimmed = (url, image) }
+                    }
+                }
             }
         }
         .accessibilityElement(children: .ignore)
@@ -153,6 +148,34 @@ struct TitleLogo: View {
             gaveUp = false
         }
         .task(id: measureKey) { await measure() }
+    }
+
+    private func logoImage(_ image: Image) -> some View {
+        (treatment.tint ? image.renderingMode(.template) : image.renderingMode(.original))
+            .resizable().aspectRatio(contentMode: .fit)
+            .foregroundStyle(Color(white: 0.95))
+            .modifier(LogoLook(treatment: treatment))
+    }
+
+    /// Bis das zugeschnittene Logo da ist: das Bild wie geliefert. Schlägt es fehl, kommt die nächste Adresse dran.
+    private func loading(_ url: URL) -> some View {
+        AsyncImage(url: url, transaction: Transaction(animation: Signal.Motion.appear)) { phase in
+            switch phase {
+            case .success(let image):
+                logoImage(image)
+                    .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: alignment.unitPoint)))
+            case .failure:
+                Color.clear.task(id: url) {
+                    if index + 1 < urls.count { index += 1 } else { gaveUp = true }
+                }
+            default:
+                Color.clear.task(id: url) {
+                    try? await Task.sleep(for: artworkPatience)
+                    guard !Task.isCancelled, urls.indices.contains(index), urls[index] == url else { return }
+                    if index + 1 < urls.count { index += 1 } else { gaveUp = true }
+                }
+            }
+        }
     }
 
     /// Für die Simulator-Tests: welche Hilfe gerade gilt.
