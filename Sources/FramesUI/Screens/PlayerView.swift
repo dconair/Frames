@@ -80,6 +80,10 @@ private struct PlayerStage: View {
     let flow: EpisodeFlow
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var widthClass
+    @Environment(\.verticalSizeClass) private var heightClass
+    #endif
     @State private var controlsVisible = true
     @State private var panel: Panel?
     @State private var hideTask: Task<Void, Never>?
@@ -570,6 +574,14 @@ private struct PlayerStage: View {
 
     // MARK: Disc beim Pausieren
 
+    /// Auf dem schmalen iPhone hochkant liegt die Hülle unter dem Titel, sonst würde sie lange Titel verdecken.
+    private var sleeveTop: CGFloat {
+        #if os(iOS)
+        if widthClass == .compact, heightClass == .regular { return 150 }
+        #endif
+        return max(60, Signal.pt(140))
+    }
+
     /// Hülle oben rechts oder Disc in der Mitte (auf dem Fernseher), solange angehalten ist.
     @ViewBuilder
     private var pauseDiscLayer: some View {
@@ -583,7 +595,7 @@ private struct PlayerStage: View {
                 .accessibilityIdentifier("pause-disc")
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                 .padding(.horizontal, max(20, Signal.pt(80)))
-                .padding(.top, max(60, Signal.pt(140)))
+                .padding(.top, sleeveTop)
                 .allowsHitTesting(false)
                 .transition(.move(edge: .trailing).combined(with: .opacity))
             }
