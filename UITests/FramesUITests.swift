@@ -993,10 +993,12 @@ final class FramesUITests: XCTestCase {
     /// Kacheln aus den Reihen, die gerade ganz zu sehen sind. Tasten der Navigation und die Bühne zählen nicht.
     private func titleCards(in app: XCUIApplication) -> [XCUIElement] {
         let frame = app.windows.firstMatch.frame
+        // Nur über die Lage filtern: `isHittable` scheitert an Kacheln, die außerhalb des Bildschirms liegen.
         return app.buttons.allElementsBoundByIndex.prefix(60).filter { button in
-            guard !sections.contains(button.label), button.identifier != "buehne-ansehen", button.isHittable else { return false }
+            guard !sections.contains(button.label), button.identifier != "buehne-ansehen" else { return false }
             let box = button.frame
-            return box.width > 80 && box.minY > frame.minY + 120 && box.maxY < frame.maxY - 120
+            return box.width > 80 && box.minX >= frame.minX && box.maxX <= frame.maxX
+                && box.minY > frame.minY + 120 && box.maxY < frame.maxY - 120
         }
     }
     #endif
