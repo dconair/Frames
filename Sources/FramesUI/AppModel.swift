@@ -343,9 +343,9 @@ public final class AppModel {
     private func makeRealDebridAccount(_ credentials: RealDebridCredentials) -> RealDebridAccount {
         let store = store, persists = persists
         // Erneuerte Tokens gleich sichern, sonst wäre nach dem nächsten Start das alte Refresh-Token verbraucht.
-        return RealDebridAccount(credentials: credentials, http: http) { renewed in
+        return RealDebridAccount(credentials: credentials, http: http, store: { renewed in
             if persists { store.saveRealDebrid(renewed) }
-        }
+        })
     }
 
     /// Löst beim Abspielen Webtor-Links und Torrents auf. Torrents gehen an Real-Debrid, wenn verbunden.

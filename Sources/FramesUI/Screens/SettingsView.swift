@@ -1,6 +1,9 @@
 #if canImport(SwiftUI)
 import SwiftUI
 import FramesCore
+#if !os(tvOS)
+import AuthenticationServices
+#endif
 
 /// Einstellungen: Wiedergabe mit den Skip-Intervallen, darunter Erscheinungsbild und Konto.
 struct SettingsView: View {

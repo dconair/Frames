@@ -100,7 +100,7 @@ public struct RootView: View {
         .preferredColorScheme(SignalAppearance.shared.isLight ? .light : .dark)
         .tint(Signal.Palette.lime)
         .task { await model.start() }
-        .task { await StartPreferences.shared.applyDockIcon() }
+        .task { StartPreferences.shared.applyDockIcon() }
         .task {
             try? await Task.sleep(for: .milliseconds(launchStyle.duration))
             withAnimation(Signal.Motion.sheet) { showsLaunch = false }

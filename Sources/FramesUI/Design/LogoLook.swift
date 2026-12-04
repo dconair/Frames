@@ -19,6 +19,8 @@ actor LogoAnalyzer {
     private var logos: [URL: Double] = [:]
     private var trimmedLogos: [URL: CGImage] = [:]
     private var backgrounds: [String: BackgroundStats] = [:]
+    /// Messen und Zuschneiden fragen oft gleichzeitig nach demselben Bild: geladen wird es nur einmal.
+    private var downloads: [URL: Task<Data?, Never>] = [:]
 
     struct BackgroundStats: Sendable {
         var luminance: Double
@@ -28,7 +30,7 @@ actor LogoAnalyzer {
     /// Mittlere Helligkeit eines Logos. `nil`, wenn es sich nicht laden lässt.
     func logoLuminance(_ url: URL) async -> Double? {
         if let cached = logos[url] { return cached }
-        guard let data = await Self.data(url), let value = Self.logoLuminance(data) else { return nil }
+        guard let data = await self.data(url), let value = Self.logoLuminance(data) else { return nil }
         logos[url] = value
         return value
     }
@@ -37,7 +39,7 @@ actor LogoAnalyzer {
     /// dann sitzt der Schriftzug sichtbar neben der Mitte. Zugeschnitten steht er dort, wo er hingehört.
     func trimmedLogo(_ url: URL) async -> CGImage? {
         if let cached = trimmedLogos[url] { return cached }
-        guard let data = await Self.data(url), let image = Self.trimmed(data) else { return nil }
+        guard let data = await self.data(url), let image = Self.trimmed(data) else { return nil }
         trimmedLogos[url] = image
         Self.ready.setObject(image, forKey: url as NSURL)
         return image
@@ -47,7 +49,7 @@ actor LogoAnalyzer {
     func background(_ url: URL, region: CGRect) async -> BackgroundStats? {
         let key = "\(url.absoluteString)|\(region.debugDescription)"
         if let cached = backgrounds[key] { return cached }
-        guard let data = await Self.data(url), let stats = Self.regionStats(data, region: region) else { return nil }
+        guard let data = await self.data(url), let stats = Self.regionStats(data, region: region) else { return nil }
         let value = BackgroundStats(luminance: stats.luminance, busyness: stats.busyness)
         backgrounds[key] = value
         return value
@@ -61,7 +63,16 @@ actor LogoAnalyzer {
         return LogoMeasurement(logoLuminance: logoLuminance, backgroundLuminance: stats.luminance, busyness: stats.busyness)
     }
 
-    private static func data(_ url: URL) async -> Data? {
+    private func data(_ url: URL) async -> Data? {
+        if let running = downloads[url] { return await running.value }
+        let task = Task { await Self.download(url) }
+        downloads[url] = task
+        let data = await task.value
+        downloads[url] = nil
+        return data
+    }
+
+    private static func download(_ url: URL) async -> Data? {
         var request = URLRequest(url: url)
         request.timeoutInterval = 10
         guard let (data, response) = try? await URLSession.shared.data(for: request),

@@ -192,19 +192,44 @@ public actor DiscLabelService {
     }
 
     private let http: any HTTPTransport
-    private var cache: [String: DiscLabel] = [:]
+    /// Was die Quellen geliefert haben. Gemerkt wird nur das, nicht die fertige Beschriftung: kommt die Seite
+    /// des Titels später (Poster, Regie), wird mit den gemerkten Antworten neu zusammengesetzt.
+    private var answers: [String: Answers] = [:]
+    /// Läuft für denselben Titel schon eine Abfrage, wartet ein zweiter Aufruf auf deren Ergebnis.
+    private var running: [String: Task<Answers, Never>] = [:]
+
+    private struct Answers: Sendable {
+        var tmdb: DiscLabel?
+        var wiki: DiscLabel?
+        var disc: URL?
+        var isEmpty: Bool { tmdb == nil && wiki == nil && disc == nil }
+    }
 
     public init(http: any HTTPTransport = URLSessionTransport()) {
         self.http = http
     }
 
     public func label(for request: DiscRequest, keys: Keys, useWikidata: Bool = true) async -> DiscLabel {
-        let cacheKey = "\(request.metaId)|\(request.season ?? -1)|\(keys.tmdb != nil)|\(keys.fanart != nil)|\(useWikidata)"
-        if let cached = cache[cacheKey] { return cached }
-        var label = request.base
-        guard let imdb = request.imdbID else { return label }
-        let http = http
+        guard let imdb = request.imdbID else { return request.base }
+        let cacheKey = "\(imdb)|\(request.isSeries)|\(request.season ?? -1)|\(keys.tmdb != nil)|\(keys.fanart != nil)|\(useWikidata)"
+        let found: Answers
+        if let cached = answers[cacheKey] {
+            found = cached
+        } else if let pending = running[cacheKey] {
+            found = await pending.value
+        } else {
+            let http = http
+            let task = Task { await Self.ask(imdb: imdb, request: request, keys: keys, useWikidata: useWikidata, http: http) }
+            running[cacheKey] = task
+            found = await task.value
+            running[cacheKey] = nil
+            // Kam gar nichts zurück (etwa ohne Netz), wird es beim nächsten Mal wieder versucht.
+            if !found.isEmpty { answers[cacheKey] = found }
+        }
+        return Self.compose(request.base, found, season: request.season)
+    }
 
+    private static func ask(imdb: String, request: DiscRequest, keys: Keys, useWikidata: Bool, http: any HTTPTransport) async -> Answers {
         async let tmdb: DiscLabel? = {
             guard let key = keys.tmdb else { return nil }
             return try? await TMDBDiscSource(key: key, http: http).label(imdbID: imdb, series: request.isSeries, season: request.season)
@@ -217,21 +242,24 @@ public actor DiscLabelService {
             guard let key = keys.fanart, !request.isSeries else { return nil }
             return try? await FanartDiscSource(key: key, http: http).discArt(imdbID: imdb)
         }()
-
         let (fromTMDB, fromWiki, disc) = await (tmdb, wiki, fanart)
-        if let fromTMDB {
+        return Answers(tmdb: fromTMDB, wiki: fromWiki, disc: disc)
+    }
+
+    private static func compose(_ base: DiscLabel, _ found: Answers, season: Int?) -> DiscLabel {
+        var label = base
+        if let fromTMDB = found.tmdb {
             // TMDB kennt Staffelposter und deutsche Logos: die gehen vor die Angaben des Addons.
-            if request.season != nil, let poster = fromTMDB.poster { label.poster = poster }
+            if season != nil, let poster = fromTMDB.poster { label.poster = poster }
             if let logo = fromTMDB.logo { label.logo = logo }
             if let backdrop = fromTMDB.backdrop { label.backdrop = backdrop }
             label = label.filling(from: fromTMDB, source: "TMDB")
         }
-        if let fromWiki { label = label.filling(from: fromWiki, source: "Wikidata") }
-        if let disc {
+        if let fromWiki = found.wiki { label = label.filling(from: fromWiki, source: "Wikidata") }
+        if let disc = found.disc {
             label.discArt = disc
             label.sources.append("fanart.tv")
         }
-        cache[cacheKey] = label
         return label
     }
 }

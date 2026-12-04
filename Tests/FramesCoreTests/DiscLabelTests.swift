@@ -115,6 +115,31 @@ final class DiscLabelTests: XCTestCase {
         XCTAssertEqual(http.requests.count, count, "Das zweite Mal kommt aus dem Speicher.")
     }
 
+    func testSpaeteAngabenDerSeiteKommenTrotzSpeicherDazu() async {
+        let http = MockTransport()
+        http.on("query.wikidata.org", json: #"{"results":{"bindings":[{"p":{"value":"x/P272"},"vLabel":{"value":"Legendary"}}]}}"#)
+        let service = DiscLabelService(http: http)
+        let early = DiscRequest(metaId: "tt15239678", isSeries: false, title: "Dune: Part Two")
+        _ = await service.label(for: early, keys: .init())
+        let count = http.requests.count
+        var later = early
+        later.directors = ["Denis Villeneuve"]
+        let label = await service.label(for: later, keys: .init())
+        XCTAssertEqual(label.director, "Denis Villeneuve", "Regie aus der später geladenen Seite fehlt.")
+        XCTAssertEqual(label.studio, "Legendary")
+        XCTAssertEqual(http.requests.count, count, "Die Quellen wurden nicht noch einmal gefragt.")
+    }
+
+    func testOhneAntwortWirdErneutGefragt() async {
+        let http = MockTransport()
+        let service = DiscLabelService(http: http)
+        let request = DiscRequest(metaId: "tt15239678", isSeries: false, title: "Dune: Part Two")
+        _ = await service.label(for: request, keys: .init())
+        let count = http.requests.count
+        _ = await service.label(for: request, keys: .init())
+        XCTAssertGreaterThan(http.requests.count, count, "Ohne Antwort soll der nächste Aufruf es noch einmal versuchen.")
+    }
+
     func testOhneSchluesselNurWikidata() async {
         let http = MockTransport()
         http.on("query.wikidata.org", json: #"{"results":{"bindings":[{"p":{"value":"x/P272"},"vLabel":{"value":"AMC"}}]}}"#)
