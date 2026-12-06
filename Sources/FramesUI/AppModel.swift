@@ -38,6 +38,10 @@ public final class AppModel {
     private(set) var jellyfinShelves: [JellyfinShelf] = []
     /// Eigener TMDB-Schlüssel für Logos in der eigenen Sprache und Hintergründe ohne Text.
     public private(set) var tmdbKey: String?
+    /// Eigener fanart.tv-Schlüssel für echte Disc-Bilder.
+    public private(set) var fanartKey: String?
+    /// Beschriftung für Hülle und Disc aus Addon, TMDB, Wikidata und fanart.tv.
+    @ObservationIgnored private(set) lazy var discLabels = DiscLabelService(http: http)
     @ObservationIgnored private var artworkCache: [String: Artwork] = [:]
 
     public let content: ContentService
@@ -71,6 +75,16 @@ public final class AppModel {
             settings.recapSkip = settings.introSkip
             settings.autoSkipDelay = .five
         }
+        #if DEBUG
+        if let style = TestHooks.discStyle {
+            settings.pauseDisc = style
+        } else if TestHooks.video != nil {
+            // Die übrigen Player-Tests pausieren und erwarten danach die Bedienung, nicht das Ruhebild.
+            settings.pauseDisc = .off
+        }
+        if let print = TestHooks.discPrint { settings.discPrint = print }
+        if let style = TestHooks.logoStyle { settings.logoStyle = style }
+        #endif
     }
 
     /// Beim Start: gespeicherte Sitzung wieder aufnehmen und Addons laden.
@@ -96,6 +110,7 @@ public final class AppModel {
         }
         jellyfin = store.loadJellyfin()
         tmdbKey = store.loadTMDBKey()
+        fanartKey = store.loadFanartKey()
         #if DEBUG
         if TestHooks.jellyfinDemo, jellyfin == nil {
             jellyfin = SetupDemoTransport.jellyfinServer(deviceID: store.deviceID)
@@ -328,9 +343,9 @@ public final class AppModel {
     private func makeRealDebridAccount(_ credentials: RealDebridCredentials) -> RealDebridAccount {
         let store = store, persists = persists
         // Erneuerte Tokens gleich sichern, sonst wäre nach dem nächsten Start das alte Refresh-Token verbraucht.
-        return RealDebridAccount(credentials: credentials, http: http) { renewed in
+        return RealDebridAccount(credentials: credentials, http: http, store: { renewed in
             if persists { store.saveRealDebrid(renewed) }
-        }
+        })
     }
 
     /// Löst beim Abspielen Webtor-Links und Torrents auf. Torrents gehen an Real-Debrid, wenn verbunden.
@@ -443,6 +458,20 @@ public final class AppModel {
         if persists { store.saveTMDBKey(value) }
         tmdbKey = value
         artworkCache = [:]
+    }
+
+    public func setFanartKey(_ key: String?) {
+        let trimmed = key?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let value = (trimmed?.isEmpty ?? true) ? nil : trimmed
+        if persists { store.saveFanartKey(value) }
+        fanartKey = value
+    }
+
+    /// Was auf Hülle und Disc steht. Jede Quelle füllt nur, was die vorige offen ließ.
+    func discLabel(for request: DiscRequest) async -> DiscLabel {
+        await discLabels.label(
+            for: request, keys: .init(tmdb: tmdbKey, fanart: fanartKey), useWikidata: settings.discWikidata
+        )
     }
 
     /// Bilder in besserer Fassung, wenn ein TMDB-Schlüssel hinterlegt ist. Merkt sich jedes Ergebnis.

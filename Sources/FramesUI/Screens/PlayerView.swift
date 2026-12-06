@@ -80,11 +80,29 @@ private struct PlayerStage: View {
     let flow: EpisodeFlow
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var widthClass
+    @Environment(\.verticalSizeClass) private var heightClass
+    #endif
     @State private var controlsVisible = true
     @State private var panel: Panel?
     @State private var hideTask: Task<Void, Never>?
     @State private var xray = XRayModel()
+    @State private var disc = PauseDiscModel()
+    /// Das Ruhebild liegt über dem Bild. Jede Taste weckt, „Auswählen“ spielt weiter.
+    @State private var resting = false
     @FocusState private var focus: FocusTarget?
+
+    private var pauseStyle: PauseDiscStyle { model.settings.pauseDisc }
+
+    private var discLook: DiscLook {
+        DiscLook(settings: model.settings, resolution: route.origin?.resolution, dynamicRange: session.formatLabel)
+    }
+
+    /// In der Pause, mit Bild, ohne offene Liste und nicht am Ende des Films.
+    private var isPausedOnPicture: Bool {
+        !session.isPlaying && session.hasPicture && !session.isBusy && !session.hasEnded && session.failure == nil && panel == nil
+    }
 
     private enum Panel {
         case audio, subtitles, xray, episodes
@@ -115,6 +133,8 @@ private struct PlayerStage: View {
                 controls.transition(.opacity.combined(with: .scale(scale: 1.02)))
             }
 
+            pauseDiscLayer
+
             episodeOverlay
 
             if panel == .xray {
@@ -133,6 +153,20 @@ private struct PlayerStage: View {
                     .transition(.move(edge: .trailing).combined(with: .opacity))
             }
 
+            if resting, let label = disc.label {
+                PauseScreensaver(
+                    label: label, look: discLook, subtitle: route.item.subtitle,
+                    time: session.time, duration: session.duration, period: model.settings.discSpeed.seconds
+                )
+                .contentShape(Rectangle())
+                #if os(tvOS)
+                .allowsHitTesting(false)
+                #else
+                .onTapGesture { wake() }
+                #endif
+                .transition(.opacity)
+            }
+
             if TestHooks.video != nil || TestHooks.sampleStreams != nil {
                 // Daran lesen die Simulator-Tests ab, ob Bild und Zeit wirklich laufen.
                 Color.clear
@@ -144,12 +178,15 @@ private struct PlayerStage: View {
                             + "dauer=\(Int(session.duration)) fehler=\(session.failure ?? "-") "
                             + "folge=\(route.item.videoId) taste=\(flow.activeSkip?.kind.rawValue ?? "-") "
                             + "zaehler=\(flow.skipRemaining.map(String.init) ?? "-") "
-                            + "karte=\(flow.card.map { String(describing: $0) } ?? "-") folgen=\(flow.meta?.videos.count ?? 0)"
+                            + "karte=\(flow.card.map { String(describing: $0) } ?? "-") folgen=\(flow.meta?.videos.count ?? 0) "
+                            + "disc=\(pauseStyle.rawValue) ruhe=\(resting) angaben=\(disc.label?.sources.joined(separator: "+") ?? "-")"
                     )
             }
         }
         .animation(Signal.Motion.sheet, value: controlsVisible)
         .animation(Signal.Motion.sheet, value: panel)
+        .animation(.easeInOut(duration: 0.6), value: resting)
+        .animation(Signal.Motion.sheet, value: session.isPlaying)
         .onAppear {
             focus = .surface
             scheduleHide()
@@ -159,6 +196,11 @@ private struct PlayerStage: View {
         .task(id: route.item.videoId) { await xray.load(route.item.xrayRequest) }
         // Zeitmarken und Folgenliste für jede Folge neu, auch wenn die nächste im selben Player startet.
         .task(id: route.item.videoId) { await flow.load(route, model: model) }
+        // Hülle und Disc: was das Addon weiß sofort, der Rest aus TMDB, Wikidata und fanart.tv.
+        .task(id: pauseStyle == .off ? nil : route.discRequest(meta: flow.meta)) {
+            guard pauseStyle != .off else { return }
+            await disc.load(route.discRequest(meta: flow.meta), metaReady: flow.meta != nil, model: model)
+        }
         .onChange(of: session.time) { _, time in
             flow.update(
                 time: time, duration: session.duration, isScrubbing: session.scrubTime != nil, settings: model.settings
@@ -189,6 +231,7 @@ private struct PlayerStage: View {
         #endif
         .onChange(of: session.isPlaying) { _, isPlaying in
             if isPlaying {
+                resting = false
                 scheduleHide()
             } else {
                 showControls()
@@ -206,7 +249,9 @@ private struct PlayerStage: View {
         }
         #if os(tvOS) || os(macOS)
         .onExitCommand {
-            if panel != nil {
+            if resting {
+                wake()
+            } else if panel != nil {
                 panel = nil
                 focus = .surface
             } else if flow.card != nil, flow.card != .loading {
@@ -229,6 +274,7 @@ private struct PlayerStage: View {
     private var surface: some View {
         Button {
             #if os(tvOS)
+            resting = false
             session.togglePlay()
             showControls()
             #else
@@ -248,6 +294,11 @@ private struct PlayerStage: View {
         .accessibilityLabel("Wiedergabe")
         #if os(tvOS)
         .onMoveCommand { direction in
+            if resting {
+                // Seitwärts weckt nur, damit kein Sprung passiert. Hoch und runter wirken wie gewohnt.
+                wake()
+                if direction == .left || direction == .right { return }
+            }
             switch direction {
             case .left: skip(.backward)
             case .right: skip(.forward)
@@ -315,15 +366,34 @@ private struct PlayerStage: View {
 
             #if !os(tvOS)
             HStack(spacing: Signal.pt(28)) {
+                // Die Beschriftung bleibt in einer Zeile, auch wenn in der Mitte die Disc Platz braucht.
                 Button("«  \(model.settings.skipBackward.label)") { skip(.backward) }
                     .buttonStyle(SignalButtonStyle())
-                Button(session.isPlaying ? "PAUSE" : "▶  WEITER") {
-                    session.togglePlay()
-                    scheduleHide()
+                    .lineLimit(1)
+                    .fixedSize()
+                if pauseStyle == .center, isPausedOnPicture, let label = disc.label {
+                    Button {
+                        session.togglePlay()
+                        scheduleHide()
+                    } label: {
+                        PauseCenterDisc(
+                            label: label, look: discLook, diameter: max(104, Signal.pt(210)),
+                            period: model.settings.discSpeed.seconds, caption: "▶  WEITER"
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .transition(.scale(scale: 0.6).combined(with: .opacity))
+                } else {
+                    Button(session.isPlaying ? "PAUSE" : "▶  WEITER") {
+                        session.togglePlay()
+                        scheduleHide()
+                    }
+                    .buttonStyle(SignalButtonStyle(.primary))
                 }
-                .buttonStyle(SignalButtonStyle(.primary))
                 Button("\(model.settings.skipForward.label)  »") { skip(.forward) }
                     .buttonStyle(SignalButtonStyle())
+                    .lineLimit(1)
+                    .fixedSize()
             }
             Spacer(minLength: 0)
             #endif
@@ -502,6 +572,47 @@ private struct PlayerStage: View {
         scheduleHide()
     }
 
+    // MARK: Disc beim Pausieren
+
+    /// Auf dem schmalen iPhone hochkant liegt die Hülle unter dem Titel, sonst würde sie lange Titel verdecken.
+    private var sleeveTop: CGFloat {
+        #if os(iOS)
+        if widthClass == .compact, heightClass == .regular { return 150 }
+        #endif
+        return max(60, Signal.pt(140))
+    }
+
+    /// Hülle oben rechts oder Disc in der Mitte (auf dem Fernseher), solange angehalten ist.
+    @ViewBuilder
+    private var pauseDiscLayer: some View {
+        if let label = disc.label, isPausedOnPicture, !resting {
+            if pauseStyle == .sleeve, controlsVisible {
+                CaseWithDisc(
+                    label: label, look: discLook, caseWidth: max(104, Signal.pt(250)), spinning: true,
+                    period: model.settings.discSpeed.seconds, towardLeading: true, reach: 0.6
+                )
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("pause-disc")
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                .padding(.horizontal, max(20, Signal.pt(80)))
+                .padding(.top, sleeveTop)
+                .allowsHitTesting(false)
+                .transition(.move(edge: .trailing).combined(with: .opacity))
+            }
+            #if os(tvOS)
+            if pauseStyle == .center {
+                PauseCenterDisc(
+                    label: label, look: discLook, diameter: Signal.pt(360),
+                    period: model.settings.discSpeed.seconds, caption: "AUSWÄHLEN · WEITER"
+                )
+                .offset(y: -Signal.pt(70))
+                .allowsHitTesting(false)
+                .transition(.scale(scale: 0.6).combined(with: .opacity))
+            }
+            #endif
+        }
+    }
+
     // MARK: Folgen
 
     /// Unten rechts: „Intro überspringen“ und im Abspann die Karte zur nächsten Folge.
@@ -588,12 +699,31 @@ private struct PlayerStage: View {
         scheduleHide()
     }
 
+    /// Holt die Bedienung aus dem Ruhebild zurück. Der Film bleibt angehalten.
+    private func wake() {
+        resting = false
+        focus = .surface
+        showControls()
+    }
+
     /// Blendet die Bedienung nach ein paar Sekunden aus, solange der Film läuft und nichts offen ist.
+    /// In der Pause legt sich nach der eingestellten Zeit das Ruhebild darüber, wenn es gewählt ist.
     private func scheduleHide() {
         hideTask?.cancel()
+        let restsLater = !session.isPlaying && pauseStyle == .screensaver
         hideTask = Task {
-            try? await Task.sleep(for: .seconds(4))
-            guard !Task.isCancelled, session.isPlaying, panel == nil, session.scrubTime == nil else { return }
+            try? await Task.sleep(for: .seconds(restsLater ? model.settings.screensaverDelay.seconds : 4))
+            guard !Task.isCancelled, panel == nil, session.scrubTime == nil else { return }
+            if restsLater {
+                // Nicht, solange eine Taste zum Überspringen oder die nächste Folge wartet oder der Fokus auf einer Taste liegt.
+                guard isPausedOnPicture, pauseStyle == .screensaver, flow.card == nil, flow.activeSkip == nil,
+                      focus == .surface || focus == nil, disc.label != nil else { return }
+                resting = true
+                controlsVisible = false
+                focus = .surface
+                return
+            }
+            guard session.isPlaying else { return }
             controlsVisible = false
             // Taste und Karte bleiben stehen, wenn die Bedienung verschwindet, ihr Fokus also auch.
             if focus != .segmentSkip, focus != .segmentWatch, focus != .nextEpisode { focus = .surface }
