@@ -1145,6 +1145,7 @@ final class FramesUITests: XCTestCase {
             remote.press(button)
             usleep(900_000)
         }
+        print("FRAMES-UI Bewegung: zurück zur Kachel")
         remote.press(.menu)
         sleep(3)
         remote.press(.right)

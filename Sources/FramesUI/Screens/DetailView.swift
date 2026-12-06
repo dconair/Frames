@@ -21,6 +21,13 @@ struct DetailView: View {
     /// neu gezeichnet wird und nicht die ganze Seite.
     @State private var depth = ScrollDepth()
 
+    /// Ob gerade die Kachel dieses Titels auf die ganze Fläche fliegt. Dann bringt sie das Bühnenbild schon mit,
+    /// und es muss sich nicht noch einmal setzen.
+    private var flightLands: Bool {
+        guard let active = flight?.active else { return false }
+        return active.id == route.id && active.direction == .out
+    }
+
     init(route: MetaRoute) {
         self.route = route
         // Schon vor dem Laden der Details: Bilder aus der Kachel und über die IMDb-Nummer, damit die Seite
@@ -127,7 +134,7 @@ struct DetailView: View {
     /// Fernseher, iPad, Mac: das Bild füllt die ganze Fläche. Verläufe von links und unten tragen den Text.
     private var wideBackdrop: some View {
         ZStack {
-            BackdropStage(urls: art.backgrounds, settles: flight?.active?.id != route.id)
+            BackdropStage(urls: art.backgrounds, settles: !flightLands)
                 .modifier(BackdropParallax(depth: depth))
             LinearGradient(
                 stops: [
