@@ -42,6 +42,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -71,6 +72,8 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
@@ -216,6 +219,8 @@ private fun Stage(route: PlayerRoute, session: PlayerSession, flow: EpisodeFlow,
     val buttons = remember { FocusRequester() }
     val overlay = remember { FocusRequester() }
     var surfaceFocused by remember { mutableStateOf(false) }
+    // Höhe von Zeitleiste und Tasten. Am Handy brechen die Tasten je nach Folge in zwei Zeilen um.
+    var deckHeight by remember { mutableStateOf(0.dp) }
 
     /** Setzt den Fokus sofort. Ist das Ziel noch nicht gezeichnet oder hält eine Tafel ihn noch fest, folgen weitere Versuche. */
     fun focus(target: FocusRequester) {
@@ -249,6 +254,10 @@ private fun Stage(route: PlayerRoute, session: PlayerSession, flow: EpisodeFlow,
     fun skip(forward: Boolean) {
         session.skip(forward, settings)
         showControls()
+    }
+    SideEffect {
+        session.onSkipRequest = ::skip
+        session.onNextRequest = { flow.playNext(settings) }
     }
     val pausedOnPicture = !session.isPlaying && session.hasPicture && !session.isBusy && !session.hasEnded && session.failure == null && panel == null
 
@@ -357,7 +366,7 @@ private fun Stage(route: PlayerRoute, session: PlayerSession, flow: EpisodeFlow,
         )
 
         AnimatedVisibility(controlsVisible, enter = fadeIn(Signal.Motion.sheet()), exit = fadeOut(Signal.Motion.sheet())) {
-            Controls(route, session, flow, xray, label, pausedOnPicture, buttons, onClose, ::skip, { touches += 1 }, ::open) { focus(surface) }
+            Controls(route, session, flow, xray, label, pausedOnPicture, buttons, onClose, ::skip, { touches += 1 }, ::open, { deckHeight = it }) { focus(surface) }
         }
 
         // Hülle oben rechts oder Disc in der Mitte (am Fernseher), solange angehalten ist.
@@ -376,7 +385,7 @@ private fun Stage(route: PlayerRoute, session: PlayerSession, flow: EpisodeFlow,
             ) { shown?.let { PauseCenterDisc(it, look, Signal.pt(360), settings.discSpeed.seconds, "AUSWÄHLEN · WEITER") } }
         }
 
-        EpisodeOverlay(session, flow, controlsVisible, panel == null, overlay, ::skip, { showControls(); focus(buttons) }) {
+        EpisodeOverlay(session, flow, if (controlsVisible) deckHeight else null, panel == null, overlay, ::skip, { showControls(); focus(buttons) }) {
             focus(surface)
         }
 
@@ -436,8 +445,9 @@ private fun BoxScope.Picture(session: PlayerSession, raised: Boolean) = BoxWithC
 @Composable
 private fun Controls(
     route: PlayerRoute, session: PlayerSession, flow: EpisodeFlow, xray: XRayModel, label: DiscLabel?, pausedOnPicture: Boolean, buttons: FocusRequester,
-    onClose: () -> Unit, skip: (Boolean) -> Unit, onTouch: () -> Unit, open: (Panel) -> Unit, toSurface: () -> Unit,
+    onClose: () -> Unit, skip: (Boolean) -> Unit, onTouch: () -> Unit, open: (Panel) -> Unit, onDeck: (Dp) -> Unit, toSurface: () -> Unit,
 ) {
+    val density = LocalDensity.current
     val settings = LocalAppModel.current.settings
     val insets = LocalPageInsets.current
     val shade = Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.75f), 0.3f to Color.Transparent, 0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.85f))
@@ -454,29 +464,33 @@ private fun Controls(
                 session.formatLabel?.let { SignalBadge(it, BadgeKind.PICTURE) }
             }
             Box(Modifier.weight(1f))
-            if (pausedOnPicture) Box(Modifier.padding(bottom = Signal.pt(20))) { XRayTeaser(xray) }
+            // Am Handy steht an derselben Stelle „Intro überspringen“ oder die nächste Folge, die gehen vor.
+            val isTaken = !Signal.isTv && (flow.activeSkip != null || flow.card != null)
+            if (pausedOnPicture && !isTaken) Box(Modifier.padding(bottom = Signal.pt(20))) { XRayTeaser(xray) }
             Flash(session.flash, Modifier.align(Alignment.CenterHorizontally).padding(bottom = Signal.pt(16)))
-            ScrubBar(session, settings.scrubPreview, onTouch)
-            Row(Modifier.fillMaxWidth().padding(top = Signal.pt(22)), Arrangement.spacedBy(Signal.Control.spacing), Alignment.CenterVertically) {
-                if (Signal.isTv) {
-                    Text("◀ ${settings.skipBackward} S   ·   ${settings.skipForward} S ▶", signalMono(15, color = Signal.Palette.textMuted), maxLines = 1)
-                }
-                Push()
-                SignalFlow(
-                    // Von den Tasten führt „hoch“ zurück ins Bild.
-                    Modifier.focusRequester(buttons).focusGroup().onPreviewKeyEvent { event ->
-                        if (event.type == KeyEventType.KeyDown) onTouch()
-                        val up = Signal.isTv && event.key == Key.DirectionUp
-                        if (up && event.type == KeyEventType.KeyDown) toSurface()
-                        up
-                    },
-                    Signal.Control.spacing, Alignment.End,
-                ) {
-                    if (flow.isSeries) SignalButton("FOLGEN", { open(Panel.EPISODES) })
-                    if (flow.next != null) SignalButton("NÄCHSTE FOLGE  »", { flow.playNext(settings) })
-                    if (!xray.isEmpty) SignalButton("X-RAY", { open(Panel.XRAY) })
-                    if (session.audioTracks.size > 1) SignalButton("TON", { open(Panel.AUDIO) })
-                    if (session.subtitleTracks.isNotEmpty()) SignalButton("UNTERTITEL", { open(Panel.SUBTITLES) })
+            Column(Modifier.onSizeChanged { onDeck(with(density) { it.height.toDp() }) }) {
+                ScrubBar(session, settings.scrubPreview, onTouch)
+                Row(Modifier.fillMaxWidth().padding(top = Signal.pt(22)), Arrangement.spacedBy(Signal.Control.spacing), Alignment.CenterVertically) {
+                    if (Signal.isTv) {
+                        Text("◀ ${settings.skipBackward} S   ·   ${settings.skipForward} S ▶", signalMono(15, color = Signal.Palette.textMuted), maxLines = 1)
+                    }
+                    Push()
+                    SignalFlow(
+                        // Von den Tasten führt „hoch“ zurück ins Bild.
+                        Modifier.focusRequester(buttons).focusGroup().onPreviewKeyEvent { event ->
+                            if (event.type == KeyEventType.KeyDown) onTouch()
+                            val up = Signal.isTv && event.key == Key.DirectionUp
+                            if (up && event.type == KeyEventType.KeyDown) toSurface()
+                            up
+                        },
+                        Signal.Control.spacing, Alignment.End,
+                    ) {
+                        if (flow.isSeries) SignalButton("FOLGEN", { open(Panel.EPISODES) })
+                        if (flow.next != null) SignalButton("NÄCHSTE FOLGE  »", { flow.playNext(settings) })
+                        if (!xray.isEmpty) SignalButton("X-RAY", { open(Panel.XRAY) })
+                        if (session.audioTracks.size > 1) SignalButton("TON", { open(Panel.AUDIO) })
+                        if (session.subtitleTracks.isNotEmpty()) SignalButton("UNTERTITEL", { open(Panel.SUBTITLES) })
+                    }
                 }
             }
         }

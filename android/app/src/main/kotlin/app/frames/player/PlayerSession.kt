@@ -1,6 +1,9 @@
 package app.frames.player
 
 import android.content.Context
+import android.media.MediaMetadata as SessionMetadata
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
 import android.view.SurfaceView
 import androidx.annotation.OptIn
 import androidx.compose.runtime.getValue
@@ -28,7 +31,6 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.metadata.Chapter
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
-import androidx.media3.session.MediaSession
 import app.frames.PlaybackItem
 import app.frames.PlayerRoute
 import app.frames.core.MediaSegments
@@ -122,8 +124,26 @@ class PlayerSession(private val context: Context, private val scope: CoroutineSc
             .build()
     }
 
-    /** Damit Sprachbefehle, Kopfhörertasten und die Tasten der Fernbedienung ankommen. */
-    private val mediaSession = MediaSession.Builder(context, player).setId("frames-${System.nanoTime()}").build()
+    /** Was die Oberfläche bei „vor“, „zurück“ und „nächste Folge“ aus der Mediensitzung tut. */
+    var onSkipRequest: (forward: Boolean) -> Unit = {}
+    var onNextRequest: () -> Unit = {}
+
+    /**
+     * Damit Sprachbefehle, Kopfhörertasten und die Tasten der Fernbedienung ankommen.
+     * Bewusst die Sitzung des Systems: Die von Media3 stürzt ab, wenn eine Taste ohne Absender eintrifft.
+     */
+    private val mediaSession = MediaSession(context, "Frames").apply {
+        setCallback(object : MediaSession.Callback() {
+            override fun onPlay() = play()
+            override fun onPause() = pause()
+            override fun onStop() = pause()
+            override fun onSeekTo(position: Long) = jump(position / 1000.0)
+            override fun onFastForward() = onSkipRequest(true)
+            override fun onRewind() = onSkipRequest(false)
+            override fun onSkipToNext() = onNextRequest()
+        })
+        isActive = true
+    }
 
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) = readState()
@@ -287,6 +307,31 @@ class PlayerSession(private val context: Context, private val scope: CoroutineSc
         isPlaying = player.playWhenReady && !hasEnded && player.playerError == null && state != Player.STATE_IDLE
         isBusy = failure == null && (state == Player.STATE_BUFFERING || (state == Player.STATE_IDLE && player.playerError == null))
         readClock()
+        reportState(state)
+    }
+
+    /** Meldet dem System, was läuft. Danach richtet sich, welche Tasten und Sprachbefehle bei der App landen. */
+    private fun reportState(state: Int) {
+        val shown = when {
+            failure != null || player.playerError != null -> PlaybackState.STATE_ERROR
+            state == Player.STATE_IDLE -> PlaybackState.STATE_NONE
+            state == Player.STATE_ENDED -> PlaybackState.STATE_STOPPED
+            state == Player.STATE_BUFFERING -> PlaybackState.STATE_BUFFERING
+            isPlaying -> PlaybackState.STATE_PLAYING
+            else -> PlaybackState.STATE_PAUSED
+        }
+        mediaSession.setPlaybackState(
+            PlaybackState.Builder().setActions(
+                PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_STOP or
+                    PlaybackState.ACTION_SEEK_TO or PlaybackState.ACTION_FAST_FORWARD or PlaybackState.ACTION_REWIND or PlaybackState.ACTION_SKIP_TO_NEXT,
+            ).setState(shown, player.currentPosition, if (shown == PlaybackState.STATE_PLAYING) 1f else 0f).build(),
+        )
+        val about = player.mediaMetadata
+        mediaSession.setMetadata(
+            SessionMetadata.Builder().putString(SessionMetadata.METADATA_KEY_TITLE, about.title?.toString())
+                .putString(SessionMetadata.METADATA_KEY_ARTIST, about.subtitle?.toString())
+                .putLong(SessionMetadata.METADATA_KEY_DURATION, (duration * 1000).toLong()).build(),
+        )
     }
 
     private fun readTracks(tracks: Tracks) {

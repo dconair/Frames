@@ -47,6 +47,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import app.frames.LocalAppModel
@@ -59,22 +60,24 @@ import app.frames.screens.SeasonPicker
 /**
  * Unten rechts: „Intro überspringen“ und im Abspann die Karte zur nächsten Folge.
  * Beides steht auch ohne eingeblendete Bedienung und rückt nach oben, solange die Zeitleiste zu sehen ist.
+ *
+ * `deckHeight` ist die Höhe der eingeblendeten Zeitleiste mit ihren Tasten, `null` ohne Bedienung.
  */
 @Composable
 fun EpisodeOverlay(
-    session: PlayerSession, flow: EpisodeFlow, controlsVisible: Boolean, isOpen: Boolean, focus: FocusRequester,
+    session: PlayerSession, flow: EpisodeFlow, deckHeight: Dp?, isOpen: Boolean, focus: FocusRequester,
     skip: (Boolean) -> Unit, toButtons: () -> Unit, toSurface: () -> Unit,
 ) {
     val settings = LocalAppModel.current.settings
     val insets = LocalPageInsets.current
-    val bottom by animateDpAsState((if (controlsVisible) Signal.atLeast(150, 250) else Signal.atLeast(24, 80)) + insets.bottom, Signal.Motion.sheet(), label = "höhe")
+    val bottom by animateDpAsState((if (deckHeight != null) deckHeight + Signal.atLeast(16, 56) + Signal.pt(28) else Signal.atLeast(24, 80)) + insets.bottom, Signal.Motion.sheet(), label = "höhe")
     val appear = slideInHorizontally(Signal.Motion.sheet()) { it / 3 } + fadeIn()
     val vanish = slideOutHorizontally(Signal.Motion.sheet()) { it / 3 } + fadeOut()
     Column(
         Modifier.fillMaxSize().padding(horizontal = Signal.atLeast(20, 80)).padding(bottom = bottom.coerceAtLeast(0.dp)),
         Arrangement.spacedBy(Signal.pt(16), Alignment.Bottom), Alignment.End,
     ) {
-        if (!controlsVisible) session.flash?.let { Text(it, signalMono(22, 700, Signal.Palette.accent), maxLines = 1) }
+        if (deckHeight == null) session.flash?.let { Text(it, signalMono(22, 700, Signal.Palette.accent), maxLines = 1) }
         val card = flow.card
         AnimatedVisibility(card != null && isOpen, enter = appear, exit = vanish) {
             NextEpisodeCard(flow, Modifier.focusRequester(focus).focusGroup(), { flow.playNext(settings) }) {
