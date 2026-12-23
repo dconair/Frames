@@ -354,14 +354,14 @@ fun HomeView(type: String?) {
                     else SignalNotice("Keine Kataloge", model.errorMessage ?: "In deinem Stremio-Konto ist kein Addon mit Katalogen installiert.")
                 }
             }
-            items(catalogs, { it.id }) { CatalogRow(it, type == null) }
+            items(catalogs, { it.id }) { CatalogRow(it, type == null, it.id == first?.id) }
         }
     }
 }
 
 /** Lädt seinen Katalog erst, wenn die Reihe in Sicht kommt. Leere Kataloge verschwinden. */
 @Composable
-private fun CatalogRow(ref: CatalogRef, showsType: Boolean) {
+private fun CatalogRow(ref: CatalogRef, showsType: Boolean, isFirst: Boolean) {
     val model = LocalAppModel.current
     var metas by remember(ref.id) { mutableStateOf(model.cachedCatalog(ref)) }
     LaunchedEffect(ref.id) { if (metas == null) metas = model.catalog(ref) }
@@ -373,7 +373,9 @@ private fun CatalogRow(ref: CatalogRef, showsType: Boolean) {
     val found = metas
     if (found == null) {
         // Platzhalter in Reihenhöhe, damit die Seite beim Laden nicht springt.
-        Gap(height = if (SignalAppearance.homeLayout == SignalHomeLayout.LANDSCAPE) Signal.pt(440) * 9 / 16 + Signal.pt(120) else Signal.pt(360) + Signal.pt(120))
+        val height = if (SignalAppearance.homeLayout == SignalHomeLayout.LANDSCAPE) Signal.pt(440) * 9 / 16 + Signal.pt(120) else Signal.pt(360) + Signal.pt(120)
+        // Die oberste Reihe zeigt, dass etwas kommt. Bei langsamer Verbindung stünde sonst nur die Überschrift da.
+        Box(Modifier.fillMaxWidth().height(height), Alignment.Center) { if (isFirst) SignalSpinner(Signal.atLeast(28, 48)) }
     } else if (found.isNotEmpty()) {
         Box(Modifier.entrance(0)) { MediaRow(if (showsType) "${ref.title} // $kind" else ref.title, found, { it.id }) { MetaTile(it) } }
     }

@@ -2,7 +2,6 @@ package app.frames.design
 
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.TweenSpec
 import androidx.compose.animation.core.tween
@@ -285,7 +284,7 @@ object Signal {
         /** Die Kachel wächst zur Detailseite, und der etwas schnellere Rückweg. */
         fun <T> flight(): SpringSpec<T> = spring(0.66, 0.06)
         fun <T> flightBack(): SpringSpec<T> = spring(0.56, 0.1)
-        fun <T> fade(): AnimationSpec<T> = tween(220)
+        fun <T> fade(): TweenSpec<T> = tween(220)
         fun <T> linear(millis: Int): TweenSpec<T> = tween(millis, easing = androidx.compose.animation.core.LinearEasing)
         const val FOCUS_SCALE = 1.06f
         const val PRESS_SCALE = 0.96f

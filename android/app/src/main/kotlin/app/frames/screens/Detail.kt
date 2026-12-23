@@ -106,6 +106,8 @@ fun DetailView(route: MetaRoute, grewFromTile: Boolean) {
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 700.dp
+        val stageHeight = maxHeight * 0.84f
+        val stageWidth = maxWidth
         val side = if (wide) Signal.Page.horizontal + Signal.pt(40) else Signal.Page.horizontal
         if (wide) WideBackdrop(art.backgrounds, !grewFromTile, ::depth) else CompactBackdrop(art.backgrounds)
         LazyColumn(
@@ -114,9 +116,9 @@ fun DetailView(route: MetaRoute, grewFromTile: Boolean) {
             item("bühne") {
                 Box(Modifier.padding(bottom = Signal.pt(30))) {
                     if (wide) {
-                        WideHero(route, shown, title, art, maxHeight * 0.84f, side) { Actions(meta, failure != null, ::open) }
+                        WideHero(route, shown, title, art, stageHeight, side) { Actions(meta, failure != null, ::open) }
                     } else {
-                        CompactHero(route, shown, title, art, maxWidth, ::depth) { Actions(meta, failure != null, ::open) }
+                        CompactHero(route, shown, title, art, stageWidth, ::depth) { Actions(meta, failure != null, ::open) }
                     }
                 }
             }

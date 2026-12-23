@@ -42,9 +42,9 @@ class MainActivity : ComponentActivity() {
 
 /**
  * Startoptionen für Tests, nur in Debug-Fassungen: `--ez gast true` startet ohne Konto mit Stremios Grundausstattung,
- * `--es video <adresse>` öffnet direkt den Player.
+ * `--es video <adresse>` öffnet direkt den Player, mit `--es titel <imdb>`, `--es name <name>` und `--es folge <staffel>:<folge>` als bestimmter Titel.
  */
-data class DebugLaunch(val guest: Boolean = false, val video: String? = null, val section: String? = null, val animated: Boolean = true) {
+data class DebugLaunch(val guest: Boolean = false, val video: String? = null, val section: String? = null, val animated: Boolean = true, val item: PlaybackItem? = null) {
     companion object {
         fun from(intent: Intent?): DebugLaunch {
             if (!BuildConfig.DEBUG || intent == null) return DebugLaunch()
@@ -54,8 +54,13 @@ data class DebugLaunch(val guest: Boolean = false, val video: String? = null, va
             intent.getStringExtra("kacheln")?.let { raw ->
                 app.frames.design.SignalHomeLayout.entries.firstOrNull { it.raw == raw }?.let(SignalAppearance::choose)
             }
+            val title = intent.getStringExtra("titel") ?: "frames-test"
+            val episode = intent.getStringExtra("folge")
+            val item = PlaybackItem(
+                title, if (episode == null) "movie" else "series", intent.getStringExtra("name") ?: "Testvideo", videoId = listOfNotNull(title, episode).joinToString(":"),
+            )
             return DebugLaunch(
-                intent.getBooleanExtra("gast", false), intent.getStringExtra("video"), intent.getStringExtra("bereich"), intent.getBooleanExtra("vorspann", true),
+                intent.getBooleanExtra("gast", false), intent.getStringExtra("video"), intent.getStringExtra("bereich"), intent.getBooleanExtra("vorspann", true), item,
             )
         }
     }

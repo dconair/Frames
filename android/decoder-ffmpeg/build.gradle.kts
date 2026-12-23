@@ -6,7 +6,9 @@ plugins {
 // Die fertigen Bibliotheken baut baue-ffmpeg.sh. Ohne sie übersetzt das Projekt trotzdem, dann fehlen nur die Decoder.
 android {
     namespace = "androidx.media3.decoder.ffmpeg"
-    compileSdk = 36
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
     defaultConfig {
         minSdk = 25
         consumerProguardFiles("proguard-rules.txt")

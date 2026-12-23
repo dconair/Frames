@@ -38,6 +38,8 @@ baue() {
     armeabi-v7a) ziel=(--arch=arm --cpu=armv7-a "--cross-prefix=$TOOLS/armv7a-linux-androideabi$API-"
                        "--extra-cflags=-march=armv7-a -mfloat-abi=softfp" "--extra-ldflags=-Wl,--fix-cortex-a8") ;;
     arm64-v8a)   ziel=(--arch=aarch64 --cpu=armv8-a "--cross-prefix=$TOOLS/aarch64-linux-android$API-") ;;
+    # Nur für 32-Bit-Emulatoren: FRAMES_ABIS=x86
+    x86)         ziel=(--arch=x86 --cpu=i686 --disable-asm "--cross-prefix=$TOOLS/i686-linux-android$API-") ;;
     x86_64)      ziel=(--arch=x86_64 --cpu=x86-64 --disable-asm "--cross-prefix=$TOOLS/x86_64-linux-android$API-") ;;
   esac
   rm -rf "$quelle" && mkdir -p "$quelle"

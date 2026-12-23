@@ -16,7 +16,9 @@ val version = providers.gradleProperty("framesVersion").getOrElse("0.8.0")
 
 android {
     namespace = "app.frames"
-    compileSdk = 36
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
 
     defaultConfig {
         minSdk = 25

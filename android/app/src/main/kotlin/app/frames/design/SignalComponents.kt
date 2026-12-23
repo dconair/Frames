@@ -1,5 +1,11 @@
 package app.frames.design
 
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.platform.LocalGraphicsContext
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.InfiniteRepeatableSpec
 import androidx.compose.animation.core.animateFloat
@@ -168,7 +174,16 @@ fun Modifier.signalFocusRing(focused: Boolean, radius: Dp = 8.dp, inset: Dp = if
     val accent = Signal.Palette.accent
     val glow = (0.45f * Signal.Palette.glow * shown).coerceIn(0f, 1f)
     val shadow = if (shown > 0.01f) {
-        Modifier.dropShadow(RoundedCornerShape(radius + inset), Shadow(14.dp, accent, inset, alpha = glow))
+        val context = LocalGraphicsContext.current.shadowContext
+        val painter = remember(context, radius, inset, accent, glow) {
+            context.createDropShadowPainter(RoundedCornerShape(radius + inset), Shadow(14.dp, accent, inset, alpha = glow))
+        }
+        // Nur außerhalb des Rahmens: Unter dem Poster steht der Titel ohne eigenen Grund, dort darf nichts durchscheinen.
+        Modifier.drawBehind {
+            val out = inset.toPx()
+            val inside = Path().apply { addRoundRect(RoundRect(-out, -out, size.width + out, size.height + out, CornerRadius(radius.toPx() + out))) }
+            clipPath(inside, ClipOp.Difference) { with(painter) { draw(size) } }
+        }
     } else {
         Modifier
     }
@@ -458,12 +473,26 @@ fun SignalNotice(title: String, detail: String? = null, isLoading: Boolean = fal
 
 /** Name eines Abschnitts mit Linie und Zähler rechts, wie über den Reihen auf Home. */
 @Composable
-fun SignalRule(title: String, trailing: String? = null, modifier: Modifier = Modifier, trailingColor: Color = Signal.Palette.textMuted) = Row(
-    modifier.fillMaxWidth(), Arrangement.spacedBy(Signal.pt(20)), Alignment.CenterVertically,
-) {
-    Text(title.uppercase(), signalMono(17, 700, tracking = 0.07), Modifier.weight(1f, fill = false), maxLines = 1)
-    HairLine(Modifier.weight(0.4f).height(1.dp))
-    if (trailing != null) Text(trailing, signalMono(17, color = trailingColor), maxLines = 1)
+fun SignalRule(title: String, trailing: String? = null, modifier: Modifier = Modifier, trailingColor: Color = Signal.Palette.textMuted) = Layout(
+    {
+        Text(title.uppercase(), signalMono(17, 700, tracking = 0.07), maxLines = 1)
+        HairLine(Modifier.height(1.dp))
+        if (trailing != null) Text(trailing, signalMono(17, color = trailingColor), maxLines = 1)
+    }, modifier.fillMaxWidth(),
+) { parts, constraints ->
+    // Erst der Zähler, dann die Überschrift, die Linie bekommt den ganzen Rest und bleibt auch bei langen Titeln sichtbar.
+    val gap = Signal.pt(20).roundToPx()
+    val loose = constraints.copy(minWidth = 0, minHeight = 0)
+    val end = parts.getOrNull(2)?.measure(loose)
+    val taken = if (end == null) 0 else end.width + gap
+    val start = parts[0].measure(loose.copy(maxWidth = (constraints.maxWidth - taken - gap - 24.dp.roundToPx()).coerceAtLeast(0)))
+    val line = parts[1].measure(Constraints.fixedWidth((constraints.maxWidth - taken - gap - start.width).coerceAtLeast(0)))
+    val height = maxOf(start.height, end?.height ?: 0)
+    layout(constraints.maxWidth, height) {
+        start.placeRelative(0, (height - start.height) / 2)
+        line.placeRelative(start.width + gap, height / 2)
+        end?.placeRelative(constraints.maxWidth - end.width, (height - end.height) / 2)
+    }
 }
 
 @Composable

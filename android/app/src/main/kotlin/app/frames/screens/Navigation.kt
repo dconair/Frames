@@ -68,6 +68,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
@@ -331,7 +332,7 @@ fun MainView(probe: DebugLaunch) {
         section = next
     }
     LaunchedEffect(Unit) {
-        probe.video?.let { navigator.push(PlayerRoute(it, item = PlaybackItem("frames-test", "movie", "Testvideo", videoId = "frames-test"))) }
+        probe.video?.let { video -> probe.item?.let { navigator.push(PlayerRoute(video, item = it)) } }
     }
     LaunchedEffect(model.deepLink) {
         model.deepLink?.let {
@@ -373,13 +374,14 @@ private fun WideRoot(section: AppSection, sidebarShown: Boolean, choose: (AppSec
     val content = remember { FocusRequester() }
     var barFocused by remember { mutableStateOf(false) }
     var contentFocused by remember { mutableStateOf(false) }
+    var barTouched by remember { mutableStateOf(false) }
     if (Signal.isTv) {
         // „Zurück“ führt erst in die Seitenleiste, von dort aus der App.
         BackHandler(sidebarShown && !barFocused) { bar.requestFocus() }
-        // Beim Start liegt der Fokus im Inhalt, nicht in der Leiste. Der Inhalt kommt aus dem Netz, daher ein paar Versuche.
+        // Beim Start liegt der Fokus im Inhalt, nicht in der Leiste. Der Inhalt kommt aus dem Netz, bis dahin wird gewartet.
         LaunchedEffect(Unit) {
-            repeat(60) {
-                if (contentFocused) return@LaunchedEffect
+            // Android setzt den Fokus beim Öffnen selbst in die Leiste. Das zählt nicht, erst eine Taste des Nutzers.
+            while (!contentFocused && !barTouched) {
                 runCatching { content.requestFocus() }
                 delay(200)
             }
@@ -392,7 +394,13 @@ private fun WideRoot(section: AppSection, sidebarShown: Boolean, choose: (AppSec
         AnimatedVisibility(
             sidebarShown, enter = slideInHorizontally(Signal.Motion.hero()) { -it }, exit = slideOutHorizontally(Signal.Motion.hero()) { -it },
         ) {
-            Sidebar(section, Modifier.focusRequester(bar).onFocusChanged { barFocused = it.hasFocus }, choose)
+            Sidebar(
+                section,
+                Modifier.focusRequester(bar).onFocusChanged { barFocused = it.hasFocus }.onPreviewKeyEvent {
+                    barTouched = true
+                    false
+                }, choose,
+            )
         }
     }
 }

@@ -257,9 +257,11 @@ private fun Stage(route: PlayerRoute, session: PlayerSession, flow: EpisodeFlow,
     }
     // Blendet die Bedienung nach ein paar Sekunden aus, solange der Film läuft und nichts offen ist.
     // In der Pause legt sich nach der eingestellten Zeit das Ruhebild darüber, wenn es gewählt ist.
-    LaunchedEffect(touches, session.isPlaying, panel, pausedOnPicture, session.scrubTime != null) {
+    LaunchedEffect(touches, session.isPlaying, session.hasPicture, panel, pausedOnPicture, session.scrubTime != null) {
         if (panel != null || session.scrubTime != null || !controlsVisible) return@LaunchedEffect
         if (session.isPlaying) {
+            // Solange noch kein Bild da ist, bleibt der Titel stehen: sonst sähe langsames Laden wie ein Hänger aus.
+            if (!session.hasPicture) return@LaunchedEffect
             delay(4000)
             controlsVisible = false
             // Taste und Karte bleiben stehen, wenn die Bedienung verschwindet, ihr Fokus also auch.

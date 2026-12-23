@@ -53,15 +53,17 @@ fun PauseScreensaver(label: DiscLabel, look: DiscLook, subtitle: String?, time: 
     Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.82f)),
 ) {
     val ratio = 270f / 342f
-    if (maxWidth > maxHeight * 1.2f) {
+    val tall = maxHeight
+    val broad = maxWidth
+    if (broad > tall * 1.2f) {
         Row(Modifier.fillMaxSize().padding(horizontal = Signal.atLeast(28, 110)), Arrangement.spacedBy(Signal.pt(40)), Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { Details(label, subtitle, time, duration) }
-            CaseWithDisc(label, look, min(maxHeight * 0.62f * ratio, maxWidth * 0.25f), true, period, toLeft = true, reach = 0.5f)
+            CaseWithDisc(label, look, min(tall * 0.62f * ratio, broad * 0.25f), true, period, toLeft = true, reach = 0.5f)
         }
     } else {
         // Hochkant: Hülle und Disc oben, die Angaben darunter.
         Column(Modifier.fillMaxSize().padding(horizontal = 28.dp), Arrangement.spacedBy(28.dp, Alignment.CenterVertically)) {
-            CaseWithDisc(label, look, min(maxWidth * 0.42f, maxHeight * 0.36f * ratio), true, period, Modifier.align(Alignment.CenterHorizontally), reach = 0.5f)
+            CaseWithDisc(label, look, min(broad * 0.42f, tall * 0.36f * ratio), true, period, Modifier.align(Alignment.CenterHorizontally), reach = 0.5f)
             Details(label, subtitle, time, duration)
         }
     }
