@@ -1,0 +1,12 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+# Gebaut von decoder-ffmpeg/baue-ffmpeg.sh
+decoder-ffmpeg/src/main/jniLibs/
+# Signierschlüssel gehören nie ins Repo
+*.jks
+*.keystore
+*.p12
+signierung.properties
+ausgabe/

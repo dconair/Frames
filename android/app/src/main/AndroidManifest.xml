@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <!-- Jellyfin läuft im Heimnetz meist ohne HTTPS, Debrid-Links teils auch: daher Klartext erlaubt.
+         Zugänge liegen verschlüsselt auf dem Gerät und gehören nicht in Backups. -->
+    <application
+        android:name=".FramesApplication"
+        android:allowBackup="false"
+        android:icon="@mipmap/icon_einzelbilder"
+        android:label="Frames"
+        android:largeHeap="true"
+        android:theme="@style/Frames"
+        android:usesCleartextTraffic="true">
+
+        <activity
+            android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize">
+            <!-- frames://detail?type=movie&id=tt123 öffnet die Detailseite. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="frames" />
+                <data android:host="detail" />
+                <!-- Rückweg aus dem Browser nach der Spotify-Anmeldung. -->
+                <data android:host="zurueck" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

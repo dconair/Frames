@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Ein Eintrag je App-Symbol. Immer genau einer ist aktiv, umgeschaltet wird in den Einstellungen. -->
+        <activity-alias
+            android:name=".Icon_einzelbilder"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/icon_einzelbilder"
+            android:roundIcon="@mipmap/icon_einzelbilder"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".Icon_einzelbilderLimette"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/icon_einzelbilderlimette"
+            android:roundIcon="@mipmap/icon_einzelbilderlimette"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".Icon_schraegstrich"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/icon_schraegstrich"
+            android:roundIcon="@mipmap/icon_schraegstrich"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".Icon_sucher"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/icon_sucher"
+            android:roundIcon="@mipmap/icon_sucher"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".Icon_balkenF"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/icon_balkenf"
+            android:roundIcon="@mipmap/icon_balkenf"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".Icon_zeitleiste"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/icon_zeitleiste"
+            android:roundIcon="@mipmap/icon_zeitleiste"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".Icon_kontaktbogen"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/icon_kontaktbogen"
+            android:roundIcon="@mipmap/icon_kontaktbogen"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+    </application>
+</manifest>
