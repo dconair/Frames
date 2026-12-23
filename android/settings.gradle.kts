@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "Frames"
-include(":core", ":decoder-ffmpeg")
+include(":core", ":decoder-ffmpeg", ":app")

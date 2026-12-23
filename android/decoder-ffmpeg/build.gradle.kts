@@ -20,6 +20,7 @@ android {
 dependencies {
     api(libs.media3.decoder)
     implementation(libs.media3.exoplayer)
+    compileOnly("androidx.annotation:annotation:1.9.1")
     compileOnly("org.checkerframework:checker-qual:3.43.0")
     compileOnly("com.google.errorprone:error_prone_annotations:2.36.0")
 }
