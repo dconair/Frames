@@ -74,6 +74,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
@@ -497,7 +498,9 @@ private fun Controls(
         if (!Signal.isTv && session.failure == null) {
             // Mitten im Bild brauchen die Tasten einen eigenen Grund, sonst verschwindet die Schrift auf hellen Szenen.
             val ground = Modifier.background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
-            Row(Modifier.align(Alignment.Center), Arrangement.spacedBy(Signal.pt(28)), Alignment.CenterVertically) {
+            // Quer ist es eng: Steht rechts „Intro überspringen“ oder die nächste Folge, rücken die Tasten ein Stück hoch.
+            val isTight = LocalConfiguration.current.screenHeightDp < 480 && (flow.activeSkip != null || flow.card != null)
+            Row(Modifier.align(Alignment.Center).offset(y = if (isTight) (-30).dp else 0.dp), Arrangement.spacedBy(Signal.pt(28)), Alignment.CenterVertically) {
                 SignalButton("«  ${settings.skipBackward} S", { skip(false) }, ground)
                 if (settings.pauseDisc == PauseDiscStyle.CENTER && pausedOnPicture && label != null) {
                     Box(Modifier.clickable(remember { MutableInteractionSource() }, null, onClick = session::togglePlay)) {
@@ -533,16 +536,18 @@ private fun ScrubBar(session: PlayerSession, preview: Boolean, onTouch: () -> Un
     val accent = Signal.Palette.accent
     val fill = Signal.Palette.accentFill
     val bar = Signal.atLeast(6, 10)
+    // Am Handy greift der Finger eine höhere Zone, gezeichnet wird nur der schmale Strich in ihrer Mitte.
+    val grip = if (Signal.isTv) bar else 40.dp
     val knob = Signal.atLeast(14, 22) * if (scrubbing) 1.35f else 1f
     val length by rememberUpdatedState(duration)
     val live by rememberUpdatedState(preview)
-    Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(Signal.pt(14))) {
-        BoxWithConstraints(Modifier.fillMaxWidth().height(bar)) {
+    Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(if (Signal.isTv) Signal.pt(14) else 0.dp)) {
+        BoxWithConstraints(Modifier.fillMaxWidth().height(grip)) {
             val width = maxWidth
             Box(
                 Modifier.fillMaxSize()
                     .then(
-                        // Ziehen spult. Am Fernseher übernehmen das die Richtungstasten. Die Fläche ist für Finger höher als der Strich.
+                        // Ziehen spult. Am Fernseher übernehmen das die Richtungstasten.
                         if (Signal.isTv) Modifier else Modifier.graphicsLayer { clip = false }.pointerInput(Unit) {
                             awaitEachGesture {
                                 val down = awaitFirstDown()
@@ -563,10 +568,12 @@ private fun ScrubBar(session: PlayerSession, preview: Boolean, onTouch: () -> Un
                         },
                     )
                     .drawBehind {
-                        val corner = CornerRadius(size.height / 2)
-                        drawRoundRect(line, cornerRadius = corner)
-                        drawRoundRect(accent.copy(alpha = 0.35f), size = Size(size.width * ahead, size.height), cornerRadius = corner)
-                        drawRoundRect(fill, size = Size(size.width * fraction, size.height), cornerRadius = corner)
+                        val height = bar.toPx()
+                        val corner = CornerRadius(height / 2)
+                        val origin = Offset(0f, (size.height - height) / 2)
+                        drawRoundRect(line, origin, Size(size.width, height), corner)
+                        drawRoundRect(accent.copy(alpha = 0.35f), origin, Size(size.width * ahead, height), corner)
+                        drawRoundRect(fill, origin, Size(size.width * fraction, height), corner)
                         val center = Offset(size.width * fraction, size.height / 2)
                         val radius = knob.toPx() / 2
                         val halo = radius * if (scrubbing) 3.2f else 2.4f
@@ -577,7 +584,7 @@ private fun ScrubBar(session: PlayerSession, preview: Boolean, onTouch: () -> Un
             if (scrubbing) {
                 val tag = Signal.atLeast(64, 120)
                 Box(
-                    Modifier.offset(x = (width * fraction - tag / 2).coerceIn(0.dp, (width - tag).coerceAtLeast(0.dp)), y = -(Signal.atLeast(40, 74)))
+                    Modifier.offset(x = (width * fraction - tag / 2).coerceIn(0.dp, (width - tag).coerceAtLeast(0.dp)), y = (grip - bar) / 2 - Signal.atLeast(40, 74))
                         .background(Signal.Palette.accentFill, RoundedCornerShape(5.dp)).padding(horizontal = Signal.pt(10), vertical = Signal.pt(4)),
                 ) { Text(formatPlaybackTime(shown), signalMono(20, 700, Signal.Palette.onAccent), maxLines = 1) }
             }

@@ -70,7 +70,9 @@ fun EpisodeOverlay(
 ) {
     val settings = LocalAppModel.current.settings
     val insets = LocalPageInsets.current
-    val bottom by animateDpAsState((if (deckHeight != null) deckHeight + Signal.atLeast(16, 56) + Signal.pt(28) else Signal.atLeast(24, 80)) + insets.bottom, Signal.Motion.sheet(), label = "höhe")
+    // Am Handy bringt die hohe Griffzone der Zeitleiste ihren Abstand schon mit.
+    val deckGap = if (Signal.isTv) Signal.pt(28) else 0.dp
+    val bottom by animateDpAsState((if (deckHeight != null) deckHeight + Signal.atLeast(16, 56) + deckGap else Signal.atLeast(24, 80)) + insets.bottom, Signal.Motion.sheet(), label = "höhe")
     val appear = slideInHorizontally(Signal.Motion.sheet()) { it / 3 } + fadeIn()
     val vanish = slideOutHorizontally(Signal.Motion.sheet()) { it / 3 } + fadeOut()
     Column(

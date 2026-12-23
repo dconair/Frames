@@ -350,27 +350,32 @@ fun MainView(probe: DebugLaunch) {
     BackHandler(!Signal.isTv && navigator.entries.isEmpty() && section != AppSection.HOME) { section = AppSection.HOME }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        if (maxWidth >= 700.dp) {
-            StackHost(navigator) { WideRoot(section, navigator.entries.isEmpty(), ::choose) }
-        } else {
-            Column(Modifier.fillMaxSize()) {
-                Box(Modifier.weight(1f)) {
-                    val insets = LocalPageInsets.current
-                    CompositionLocalProvider(LocalPageInsets provides insets.copy(bottom = 0.dp)) {
-                        StackHost(navigator) {
-                            val segments = CompactTab.of(section).segments
-                            Column(Modifier.fillMaxSize().padding(top = insets.top)) {
-                                if (segments.isNotEmpty()) {
-                                    SignalSegments(segments, section, Modifier.padding(start = Signal.Page.horizontal, end = Signal.Page.horizontal, top = 10.dp), ::choose)
-                                }
-                                CompositionLocalProvider(LocalPageInsets provides PageInsets()) { key(section) { SectionContent(section) } }
-                            }
-                        }
+        val wide = maxWidth >= 700.dp
+        val insets = LocalPageInsets.current
+        val hasBar = !wide && !model.isPlayerActive
+        // Ein gemeinsamer Seitenstapel für beide Aufbauten: Beim Drehen des Handys wechselt nur die Startseite darunter,
+        // geöffnete Seiten und der laufende Film bleiben, wie sie sind.
+        Column(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f)) {
+                CompositionLocalProvider(LocalPageInsets provides if (hasBar) insets.copy(bottom = 0.dp) else insets) {
+                    StackHost(navigator) {
+                        if (wide) WideRoot(section, navigator.entries.isEmpty(), ::choose) else CompactRoot(section, insets.top, ::choose)
                     }
                 }
-                if (!model.isPlayerActive) BottomBar(section, ::choose)
             }
+            if (hasBar) BottomBar(section, ::choose)
         }
+    }
+}
+
+@Composable
+private fun CompactRoot(section: AppSection, top: Dp, choose: (AppSection) -> Unit) {
+    val segments = CompactTab.of(section).segments
+    Column(Modifier.fillMaxSize().padding(top = top)) {
+        if (segments.isNotEmpty()) {
+            SignalSegments(segments, section, Modifier.padding(start = Signal.Page.horizontal, end = Signal.Page.horizontal, top = 10.dp), choose)
+        }
+        CompositionLocalProvider(LocalPageInsets provides PageInsets()) { key(section) { SectionContent(section) } }
     }
 }
 
