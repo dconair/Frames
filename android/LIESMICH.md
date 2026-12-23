@@ -90,7 +90,9 @@ Debug-Fassungen nehmen Startoptionen an:
 adb shell am start -n app.frames.tv/app.frames.MainActivity --ez gast true --ez vorspann false
 ```
 
-`gast` startet mit Stremios Grundausstattung, `--es bereich SETTINGS` öffnet einen Bereich, `--es video <adresse>` den Player.
+`gast` startet mit Stremios Grundausstattung, `--es bereich SETTINGS` öffnet einen Bereich, `--es video <adresse>` den Player und `--ez angehalten true` hält ihn beim ersten Bild an.
+
+`-PframesTest=true` baut die verkleinerte Release-Fassung mit denselben Optionen und für x86-Emulatoren. Sie ist nur zum Testen da und darf nicht ausgeliefert werden.
 
 ## Unterschiede zur Apple-Fassung
 

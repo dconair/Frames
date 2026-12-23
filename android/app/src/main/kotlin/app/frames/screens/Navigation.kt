@@ -69,7 +69,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
@@ -268,15 +270,15 @@ private fun Sheet(isTop: Boolean, isHidden: Boolean, content: @Composable () -> 
 private fun Sheet(isTop: Boolean, isHidden: Boolean, modifier: Modifier, content: @Composable () -> Unit) {
     val requester = remember { FocusRequester() }
     var hasFocus by remember { mutableStateOf(false) }
-    var wasLeft by remember { mutableStateOf(false) }
+    val memory = remember { FocusMemory() }
     if (Signal.isTv) {
         LaunchedEffect(isTop) {
-            if (!isTop) {
-                requester.saveFocusedChild()
-                wasLeft = true
-                return@LaunchedEffect
+            if (!isTop) return@LaunchedEffect
+            repeat(8) {
+                val last = memory.last ?: return@repeat
+                if (runCatching { last.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
+                delay(60)
             }
-            if (wasLeft && requester.restoreFocusedChild()) return@LaunchedEffect
             // „Down“ sucht von oben nach unten. Ohne Richtung nähme Compose das linkeste Element, in den Einstellungen mitten auf der Seite.
             // Inhalte kommen aus dem Netz: warten, bis etwas da ist, das den Fokus nehmen kann.
             repeat(100) {
@@ -299,7 +301,7 @@ private fun Sheet(isTop: Boolean, isHidden: Boolean, modifier: Modifier, content
             .focusGroup()
             .background(Signal.Palette.background)
             .pointerInput(Unit) {},
-    ) { CompositionLocalProvider(LocalIsOnTop provides isTop) { content() } }
+    ) { CompositionLocalProvider(LocalIsOnTop provides isTop, LocalFocusMemory provides memory) { content() } }
 }
 
 // MARK: Bereiche
@@ -390,7 +392,10 @@ private fun WideRoot(section: AppSection, sidebarShown: Boolean, choose: (AppSec
         // „Zurück“ führt erst in die Seitenleiste, von dort aus der App.
         BackHandler(sidebarShown && !barFocused) { bar.requestFocus() }
         // Beim Start liegt der Fokus im Inhalt, nicht in der Leiste. Der Inhalt kommt aus dem Netz, bis dahin wird gewartet.
+        val inputMode = LocalInputModeManager.current
         LaunchedEffect(Unit) {
+            // Manche Geräte starten im Touch-Modus, darin kann nichts den Fokus bekommen.
+            inputMode.requestInputMode(InputMode.Keyboard)
             // Android setzt den Fokus beim Öffnen selbst in die Leiste. Das zählt nicht, erst eine Taste des Nutzers.
             while (!contentFocused && !barTouched) {
                 runCatching { content.requestFocus(FocusDirection.Down) }

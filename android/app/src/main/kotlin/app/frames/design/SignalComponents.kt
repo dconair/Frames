@@ -1,5 +1,8 @@
 package app.frames.design
 
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.unit.Constraints
@@ -209,6 +212,19 @@ fun Modifier.bleed(by: Dp): Modifier = layout { measurable, constraints ->
     layout((placed.width - 2 * extra).coerceAtLeast(0), placed.height) { placed.placeRelative(-extra, 0) }
 }
 
+/** Merkt sich je Seite, welche Kachel oder Taste zuletzt den Fokus hatte. Nach „Zurück“ landet er wieder genau dort. */
+class FocusMemory { var last: FocusRequester? = null }
+
+val LocalFocusMemory = staticCompositionLocalOf<FocusMemory?> { null }
+
+@Composable
+fun Modifier.remembersFocus(): Modifier {
+    if (!Signal.isTv) return this
+    val memory = LocalFocusMemory.current ?: return this
+    val requester = remember { FocusRequester() }
+    return focusRequester(requester).onFocusChanged { if (it.isFocused) memory.last = requester }
+}
+
 // MARK: Badges
 
 /** Die Farbe sagt, worum es geht: Limette Auflösung, Violett Bild, Türkis Ton. */
@@ -306,7 +322,7 @@ fun SignalButton(
                 }
             }
             .border(1.dp, if (lit) Color.Transparent else borderColor, shape)
-            .clickable(state.source, null, enabled, role = Role.Button, onClick = onClick)
+            .remembersFocus().clickable(state.source, null, enabled, role = Role.Button, onClick = onClick)
             .semantics { if (isSelected != null) selected = isSelected }
             .then(if (minWidth != Dp.Unspecified) Modifier.defaultMinSize(minWidth = minWidth) else Modifier)
             .heightIn(min = height)
@@ -354,7 +370,7 @@ fun SignalCard(
                 scaleY = scale
             }
             .signalFocusRing(state.active, radius)
-            .clickable(state.source, null, enabled, role = Role.Button, onClick = onClick)
+            .remembersFocus().clickable(state.source, null, enabled, role = Role.Button, onClick = onClick)
             .then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier),
     ) { content(state.active) }
 }
