@@ -53,6 +53,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -87,6 +88,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.SubtitleView
+import app.frames.DebugLaunch
 import app.frames.LocalAppModel
 import app.frames.PlayerRoute
 import app.frames.core.DiscLabel
@@ -179,6 +181,7 @@ fun PlayerScreen(start: PlayerRoute) {
         snapshotFlow { Triple(session.time, session.duration, session.scrubTime != null) }
             .collect { (time, duration, scrubbing) -> flow.update(time, duration, scrubbing, model.settings) }
     }
+    if (DebugLaunch.startsPaused) LaunchedEffect(session.hasPicture) { if (session.hasPicture) session.pause() }
     LaunchedEffect(session.hasEnded) { if (session.hasEnded) flow.playbackEnded(model.settings) }
     LaunchedEffect(session.isPlaying) { if (!session.isPlaying && session.hasPicture) save() }
 
@@ -467,7 +470,7 @@ private fun Controls(
                         if (up && event.type == KeyEventType.KeyDown) toSurface()
                         up
                     },
-                    Signal.Control.spacing,
+                    Signal.Control.spacing, Alignment.End,
                 ) {
                     if (flow.isSeries) SignalButton("FOLGEN", { open(Panel.EPISODES) })
                     if (flow.next != null) SignalButton("NÄCHSTE FOLGE  »", { flow.playNext(settings) })
@@ -478,8 +481,10 @@ private fun Controls(
             }
         }
         if (!Signal.isTv && session.failure == null) {
+            // Mitten im Bild brauchen die Tasten einen eigenen Grund, sonst verschwindet die Schrift auf hellen Szenen.
+            val ground = Modifier.background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
             Row(Modifier.align(Alignment.Center), Arrangement.spacedBy(Signal.pt(28)), Alignment.CenterVertically) {
-                SignalButton("«  ${settings.skipBackward} S", { skip(false) })
+                SignalButton("«  ${settings.skipBackward} S", { skip(false) }, ground)
                 if (settings.pauseDisc == PauseDiscStyle.CENTER && pausedOnPicture && label != null) {
                     Box(Modifier.clickable(remember { MutableInteractionSource() }, null, onClick = session::togglePlay)) {
                         PauseCenterDisc(label, DiscLook.of(settings, route.origin?.resolution, session.formatLabel), 118.dp, settings.discSpeed.seconds, "▶  WEITER")
@@ -487,7 +492,7 @@ private fun Controls(
                 } else {
                     SignalButton(if (session.isPlaying) "PAUSE" else "▶  WEITER", { session.togglePlay(); onTouch() }, kind = ButtonKind.PRIMARY)
                 }
-                SignalButton("${settings.skipForward} S  »", { skip(true) })
+                SignalButton("${settings.skipForward} S  »", { skip(true) }, ground)
             }
         }
     }
@@ -586,7 +591,7 @@ fun PlayerPanel(
             repeat(20) {
                 delay(100)
                 if (hasFocus) return@LaunchedEffect
-                runCatching { requester.requestFocus() }
+                runCatching { requester.requestFocus(FocusDirection.Down) }
             }
         }
     }
@@ -599,7 +604,11 @@ fun PlayerPanel(
                 .pointerInput(Unit) { awaitEachGesture { awaitFirstDown().consume() } },
         ) {
             Column(
-                Modifier.fillMaxSize().padding(Signal.pt(32)).padding(top = insets.top, bottom = insets.bottom), Arrangement.spacedBy(Signal.pt(16)),
+                Modifier.fillMaxSize().padding(
+                    // Am Fernseher rechts, oben und unten der sichere Rand wie bei der Zeitleiste.
+                    start = Signal.pt(32), end = if (Signal.isTv) Signal.pt(80) else Signal.pt(32),
+                    top = Signal.pt(if (Signal.isTv) 56 else 32) + insets.top, bottom = Signal.pt(if (Signal.isTv) 56 else 32) + insets.bottom,
+                ), Arrangement.spacedBy(Signal.pt(16)),
             ) {
                 SignalEyebrow(eyebrow)
                 header()

@@ -46,6 +46,10 @@ class MainActivity : ComponentActivity() {
  */
 data class DebugLaunch(val guest: Boolean = false, val video: String? = null, val section: String? = null, val animated: Boolean = true, val item: PlaybackItem? = null) {
     companion object {
+        /** `--ez angehalten true`: Der Player hält beim ersten Bild an, damit man seine Bedienung in Ruhe prüfen kann. */
+        var startsPaused = false
+            private set
+
         fun from(intent: Intent?): DebugLaunch {
             if (!BuildConfig.HAS_PROBES || intent == null) return DebugLaunch()
             intent.getStringExtra("schema")?.let { raw ->
@@ -54,6 +58,7 @@ data class DebugLaunch(val guest: Boolean = false, val video: String? = null, va
             intent.getStringExtra("kacheln")?.let { raw ->
                 app.frames.design.SignalHomeLayout.entries.firstOrNull { it.raw == raw }?.let(SignalAppearance::choose)
             }
+            startsPaused = intent.getBooleanExtra("angehalten", false)
             val title = intent.getStringExtra("titel") ?: "frames-test"
             val episode = intent.getStringExtra("folge")
             val item = PlaybackItem(

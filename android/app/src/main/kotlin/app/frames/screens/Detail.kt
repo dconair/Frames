@@ -172,7 +172,8 @@ private fun WideBackdrop(urls: List<String>, settles: Boolean, depth: () -> Floa
     } else {
         null
     }
-    Box(Modifier.fillMaxSize()) {
+    // Bild und Verlauf wandern zusammen, sonst käme beim Rollen die Unterkante des Bilds unter dem Verlauf hervor.
+    Box(Modifier.fillMaxSize().graphicsLayer { translationY = -depth().coerceAtMost(size.height * 2) * 0.3f }) {
         ChainedImage(
             urls,
             Modifier.fillMaxSize().graphicsLayer {
@@ -180,7 +181,6 @@ private fun WideBackdrop(urls: List<String>, settles: Boolean, depth: () -> Floa
                 scaleX = scale
                 scaleY = scale
                 transformOrigin = TransformOrigin(1f, 0f)
-                translationY = -depth().coerceAtMost(size.height * 2) * 0.3f
             },
             ImageSize.BACKDROP, develops = false,
         )

@@ -1,5 +1,8 @@
 package app.frames.screens
 
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
@@ -46,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
@@ -165,7 +169,7 @@ private fun factLine(meta: Meta): String = listOfNotNull(
 
 /** Waagerechte Reihe mit Überschrift und Zähler. */
 @Composable
-fun <T : Any> MediaRow(title: String, items: List<T>, id: (T) -> String, card: @Composable (T) -> Unit) = Column(Modifier, Arrangement.spacedBy(Signal.pt(8))) {
+fun <T : Any> MediaRow(title: String, items: List<T>, id: (T) -> String, first: FocusRequester? = null, card: @Composable (T) -> Unit) = Column(Modifier, Arrangement.spacedBy(Signal.pt(8))) {
     SignalRule(title, String.format(Locale.ROOT, "%02d", items.size), Modifier.padding(horizontal = Signal.Page.horizontal))
     val unique = remember(items) { items.distinctBy(id) }
     LazyRow(
@@ -173,7 +177,11 @@ fun <T : Any> MediaRow(title: String, items: List<T>, id: (T) -> String, card: @
         // Platz für die wachsende Kachel und ihren Lichtschein.
         contentPadding = PaddingValues(horizontal = Signal.Page.horizontal, vertical = Signal.pt(28)),
         horizontalArrangement = Arrangement.spacedBy(Signal.pt(24)),
-    ) { items(unique, key = id) { card(it) } }
+    ) {
+        itemsIndexed(unique, { _, item -> id(item) }) { index, item ->
+            Box(if (index == 0 && first != null) Modifier.focusRequester(first) else Modifier) { card(item) }
+        }
+    }
 }
 
 /** Auftritt einer Reihe: rückt ein Stück nach oben und blendet dabei auf, jede folgende etwas später. */
@@ -310,7 +318,8 @@ fun HomeView(type: String?) {
     val density = LocalDensity.current
     val scrolled by remember { derivedStateOf { if (list.firstVisibleItemIndex == 0) list.firstVisibleItemScrollOffset.toFloat() else Float.MAX_VALUE } }
 
-    Box(Modifier.fillMaxSize()) {
+    // Beschnitten, damit das Bühnenbild beim Rollen nicht hinter die Filterleiste am Handy läuft.
+    Box(Modifier.fillMaxSize().clipToBounds()) {
         if (wide) HomeBackdrop(stage.getOrNull(index), stageHeight + insets.top) { scrolled.coerceAtMost(100_000f) }
         LazyColumn(
             Modifier.fillMaxSize(), list, PaddingValues(top = insets.top, bottom = Signal.Page.bottom + insets.bottom),
@@ -418,6 +427,7 @@ fun SearchView() {
     var results by remember { mutableStateOf<List<Pair<CatalogRef, List<Meta>>>>(emptyList()) }
     var isSearching by remember { mutableStateOf(false) }
     var searched by remember { mutableStateOf(false) }
+    val first = remember { FocusRequester() }
     // Sucht kurz nach der letzten Eingabe. Jede neue Eingabe bricht die laufende Suche ab.
     LaunchedEffect(query, model.addons) {
         val term = query.trim()
@@ -440,14 +450,14 @@ fun SearchView() {
         item("kopf") {
             Column(Modifier.padding(horizontal = Signal.Page.horizontal), Arrangement.spacedBy(Signal.pt(28))) {
                 SignalPageHeader("In allen Addons", "Suche")
-                SignalField(query, { query = it }, "Titel suchen", action = ImeAction.Search)
+                SignalField(query, { query = it }, "Titel suchen", action = ImeAction.Search, below = first)
             }
         }
         if (isSearching) item("sucht") { SignalNotice("Suche läuft", isLoading = true) }
         else if (results.isEmpty() && searched) item("leer") { SignalNotice("Nichts gefunden", "Kein Addon kennt einen Titel mit diesem Namen.") }
         if (!isSearching) {
-            items(results, { it.first.id }) { (ref, metas) ->
-                MediaRow("${ref.title} // ${ref.addon.manifest.name}", metas, { it.id }) { meta ->
+            itemsIndexed(results, { _, result -> result.first.id }) { index, (ref, metas) ->
+                MediaRow("${ref.title} // ${ref.addon.manifest.name}", metas, { it.id }, first.takeIf { index == 0 }) { meta ->
                     TitleLink(MetaRoute(meta)) { _, image -> PosterCard(meta.name, remember(meta) { ArtworkChoices.of(meta).posters }, image, meta.posterShape) }
                 }
             }

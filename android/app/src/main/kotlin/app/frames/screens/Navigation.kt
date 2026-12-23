@@ -51,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -161,6 +162,8 @@ class Navigator {
 @OptIn(ExperimentalFoundationApi::class)
 private object PivotScroll : BringIntoViewSpec {
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+        // Was schon bequem im Bild steht, bleibt stehen. Sonst rollte jede Seite beim Öffnen gleich ein Stück weg.
+        if (offset >= containerSize * 0.03f && offset + size <= containerSize * 0.88f) return 0f
         val target = containerSize * 0.32f
         // Sehr hohe Elemente oben ausrichten, statt sie nach unten hinauszuschieben.
         val start = if (size > containerSize - target) maxOf(0f, containerSize - size).coerceAtMost(target) else target
@@ -274,10 +277,11 @@ private fun Sheet(isTop: Boolean, isHidden: Boolean, modifier: Modifier, content
                 return@LaunchedEffect
             }
             if (wasLeft && requester.restoreFocusedChild()) return@LaunchedEffect
+            // „Down“ sucht von oben nach unten. Ohne Richtung nähme Compose das linkeste Element, in den Einstellungen mitten auf der Seite.
             // Inhalte kommen aus dem Netz: warten, bis etwas da ist, das den Fokus nehmen kann.
             repeat(100) {
                 if (hasFocus) return@LaunchedEffect
-                runCatching { requester.requestFocus() }
+                runCatching { requester.requestFocus(FocusDirection.Down) }
                 delay(150)
             }
         }
@@ -319,7 +323,9 @@ private enum class CompactTab(val title: String, val root: AppSection, val segme
     }
 }
 
-private val sidebarWidth: Dp get() = if (Signal.isTv) Signal.pt(320) else Signal.pt(280) + 40.dp
+/** Sicherer Rand links am Fernseher: Manche Geräte schneiden die äußeren Prozent des Bilds ab. */
+private val sidebarEdge: Dp get() = if (Signal.isTv) Signal.pt(80) else 0.dp
+private val sidebarWidth: Dp get() = if (Signal.isTv) Signal.pt(320) + sidebarEdge else Signal.pt(280) + 40.dp
 
 /** Seitenleiste links auf Fernseher und Tablet, auf dem Handy eine Leiste unten. */
 @Composable
@@ -382,7 +388,7 @@ private fun WideRoot(section: AppSection, sidebarShown: Boolean, choose: (AppSec
         LaunchedEffect(Unit) {
             // Android setzt den Fokus beim Öffnen selbst in die Leiste. Das zählt nicht, erst eine Taste des Nutzers.
             while (!contentFocused && !barTouched) {
-                runCatching { content.requestFocus() }
+                runCatching { content.requestFocus(FocusDirection.Down) }
                 delay(200)
             }
         }
@@ -428,7 +434,7 @@ private fun Sidebar(section: AppSection, modifier: Modifier, choose: (AppSection
             .focusGroup()
             .width(sidebarWidth).fillMaxHeight().background(Signal.Palette.sidebar)
             .drawBehind { drawRect(line, Offset(size.width - 1.dp.toPx(), 0f), Size(1.dp.toPx(), size.height)) }
-            .padding(top = insets.top),
+            .padding(start = sidebarEdge, top = insets.top),
     ) {
         FramesWordmark(32, Modifier.padding(start = Signal.pt(32), top = Signal.pt(56), bottom = Signal.pt(44)))
         for (item in AppSection.entries) {

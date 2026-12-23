@@ -1,5 +1,7 @@
 package app.frames.design
 
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.platform.LocalGraphicsContext
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -371,8 +373,8 @@ fun <T> SignalSegments(options: List<Pair<T, String>>, selection: T, modifier: M
 /** Reiht Elemente wie Wörter auf und bricht in die nächste Zeile um. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SignalFlow(modifier: Modifier = Modifier, spacing: Dp = 8.dp, content: @Composable () -> Unit) =
-    FlowRow(modifier, Arrangement.spacedBy(spacing), Arrangement.spacedBy(spacing)) { content() }
+fun SignalFlow(modifier: Modifier = Modifier, spacing: Dp = 8.dp, align: Alignment.Horizontal = Alignment.Start, content: @Composable () -> Unit) =
+    FlowRow(modifier, Arrangement.spacedBy(spacing, align), Arrangement.spacedBy(spacing)) { content() }
 
 /** Nebeneinander, wenn beides in eine Zeile passt, sonst untereinander. `trailing` rückt nebeneinander nach rechts. */
 @Composable
@@ -411,10 +413,13 @@ fun SideBySide(modifier: Modifier = Modifier, spacing: Dp, stackedSpacing: Dp = 
 @Composable
 fun SignalField(
     value: String, onChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier, mono: Boolean = false, secret: Boolean = false,
-    type: KeyboardType = KeyboardType.Text, action: ImeAction = ImeAction.Done, onSubmit: () -> Unit = {},
+    type: KeyboardType = KeyboardType.Text, action: ImeAction = ImeAction.Done,
+    /** Wohin „runter“ führt. Ohne Angabe wählt Compose das nächstliegende Element, unter einem breiten Feld also eins in der Mitte. */
+    below: FocusRequester? = null, onSubmit: () -> Unit = {},
 ) {
     val state = rememberInteraction()
     val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     val style = if (mono) signalMono(18) else signal(26, 500)
     BasicTextField(
         value, onChange,
@@ -426,7 +431,10 @@ fun SignalField(
                     else -> null
                 }
                 if (direction == null || !Signal.isTv) return@onPreviewKeyEvent false
-                if (event.type == KeyEventType.KeyDown) focus.moveFocus(direction)
+                if (event.type == KeyEventType.KeyDown) {
+                    val found = direction == FocusDirection.Down && below != null && runCatching { below.requestFocus() }.getOrDefault(false)
+                    if (!found) focus.moveFocus(direction)
+                }
                 true
             }
             .semantics { contentDescription = placeholder },
@@ -435,7 +443,8 @@ fun SignalField(
         keyboardOptions = KeyboardOptions(KeyboardCapitalization.None, false, if (secret) KeyboardType.Password else type, action),
         keyboardActions = KeyboardActions(onAny = {
             if (action == ImeAction.Next) focus.moveFocus(FocusDirection.Down) else {
-                focus.clearFocus()
+                // Am Fernseher bleibt der Fokus stehen, ohne ihn wüsste man nicht, wo man ist. Nur die Tastatur geht zu.
+                if (Signal.isTv) keyboard?.hide() else focus.clearFocus()
                 onSubmit()
             }
         }),

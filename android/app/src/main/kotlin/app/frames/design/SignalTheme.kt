@@ -302,7 +302,7 @@ object Signal {
 
     /** Abstand der Seiteninhalte zum Rand. Am Fernseher zählt der Rand mit, den manche Geräte abschneiden. */
     object Page {
-        val horizontal get() = atLeast(16, 40)
+        val horizontal get() = atLeast(16, if (isTv) 56 else 40)
         val top get() = pt(56)
         val bottom get() = pt(80)
     }
