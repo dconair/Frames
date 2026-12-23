@@ -511,6 +511,3 @@ private fun TabGlyph(tab: CompactTab, color: Color) = Canvas(Modifier.size(24.dp
         CompactTab.MORE -> for (x in listOf(4f, 10.4f, 16.8f)) drawRect(color, Offset(x * u, 10.4f * u), Size(3.2f * u, 3.2f * u))
     }
 }
-
-/** Merkt sich, wo ein Element im Fenster steht, damit eine Seite daraus herauswachsen kann. */
-class Spot { var bounds: Rect? = null }

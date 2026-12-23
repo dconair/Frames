@@ -41,13 +41,13 @@ class MainActivity : ComponentActivity() {
 }
 
 /**
- * Startoptionen für Tests, nur in Debug-Fassungen: `--ez gast true` startet ohne Konto mit Stremios Grundausstattung,
+ * Startoptionen für Tests, nur in Debug-Fassungen und mit `-PframesTest=true`: `--ez gast true` startet ohne Konto mit Stremios Grundausstattung,
  * `--es video <adresse>` öffnet direkt den Player, mit `--es titel <imdb>`, `--es name <name>` und `--es folge <staffel>:<folge>` als bestimmter Titel.
  */
 data class DebugLaunch(val guest: Boolean = false, val video: String? = null, val section: String? = null, val animated: Boolean = true, val item: PlaybackItem? = null) {
     companion object {
         fun from(intent: Intent?): DebugLaunch {
-            if (!BuildConfig.DEBUG || intent == null) return DebugLaunch()
+            if (!BuildConfig.HAS_PROBES || intent == null) return DebugLaunch()
             intent.getStringExtra("schema")?.let { raw ->
                 app.frames.design.SignalColorTheme.entries.firstOrNull { it.raw == raw }?.let(SignalAppearance::choose)
             }

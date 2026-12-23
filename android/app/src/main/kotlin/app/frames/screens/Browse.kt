@@ -76,6 +76,7 @@ import app.frames.core.continueWatching
 import app.frames.core.homeCatalogs
 import app.frames.core.library
 import app.frames.design.*
+import app.frames.disc.reducesMotion
 import kotlinx.coroutines.delay
 import java.util.Locale
 import kotlin.math.abs
@@ -203,8 +204,11 @@ private fun HomeHero(metas: List<Meta>, index: Int, eyebrow: String, advance: (I
     val navigator = LocalNavigator.current
     val isOnTop = LocalIsOnTop.current
     val fill = remember { Animatable(0f) }
+    // Ohne Animationen endet das Füllen sofort. Die Bühne wechselte dann in jedem Bild, also bleibt sie stehen.
+    val still = reducesMotion()
     LaunchedEffect(index, isOnTop, metas.size) {
-        if (!isOnTop || metas.size < 2) return@LaunchedEffect
+        if (still) fill.snapTo(1f)
+        if (still || !isOnTop || metas.size < 2) return@LaunchedEffect
         fill.snapTo(0f)
         fill.animateTo(1f, Signal.Motion.linear(8000))
         advance(1)

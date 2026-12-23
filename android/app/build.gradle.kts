@@ -12,6 +12,9 @@ val signing = Properties().apply {
 fun secret(name: String): String? = signing.getProperty(name) ?: System.getenv(name)
 val keystore = secret("FRAMES_KEYSTORE")?.let { rootProject.file(it) }?.takeIf { it.exists() }
 
+// Testfassung der Release-APK: mit Startoptionen und x86 für den Emulator. Nie ausliefern.
+val isTest = providers.gradleProperty("framesTest").orNull == "true"
+
 val version = providers.gradleProperty("framesVersion").getOrElse("0.8.0")
 
 android {
@@ -56,16 +59,18 @@ android {
 
     buildTypes {
         debug {
+            buildConfigField("boolean", "HAS_PROBES", "true")
             // x86_64 nur zum Testen im Emulator.
             ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64") }
         }
         release {
+            buildConfigField("boolean", "HAS_PROBES", "$isTest")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.findByName("release")
+            signingConfig = if (isTest) signingConfigs.getByName("debug") else signingConfigs.findByName("release")
             // Handys sind 64 Bit, viele Fire-TV-Sticks laufen noch mit 32 Bit. Beide APKs tragen beides.
-            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+            ndk { abiFilters += if (isTest) listOf("x86", "x86_64") else listOf("arm64-v8a", "armeabi-v7a") }
         }
     }
 

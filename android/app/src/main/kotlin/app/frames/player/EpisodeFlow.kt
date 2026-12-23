@@ -107,13 +107,22 @@ class EpisodeFlow(
         var tries = 0
         while (model.addons.isEmpty() && tries++ < 20) delay(500)
         coroutineScope {
-            val loadedMeta = async { known ?: quietly { model.meta(item.type, item.metaId) } }
+            val loadedMeta = async { known ?: patiently { model.meta(item.type, item.metaId) } }
             val loadedSegments = async { SegmentService(model.http).segments(item.videoId) }
             meta = loadedMeta.await()
             next = meta?.episodeAfter(item.videoId)
             remoteSegments = loadedSegments.await()
             rebuild()
         }
+    }
+
+    /** Ohne die Folgenliste fehlen Folgen, nächste Folge und Autoplay. Bei schwachem WLAN lohnt ein zweiter und dritter Anlauf. */
+    private suspend fun <T> patiently(work: suspend () -> T?): T? {
+        repeat(3) { attempt ->
+            quietly { work() }?.let { return it }
+            delay(3000L * (attempt + 1))
+        }
+        return null
     }
 
     /** Kapitel der Datei. Sie füllen nur, was die Datenbanken offenlassen. */

@@ -49,6 +49,7 @@ import app.frames.screens.QrCode
 import app.frames.screens.openInBrowser
 import app.frames.screens.rememberPrimaryFocus
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -78,7 +79,13 @@ class XRayModel(http: HttpTransport) {
         val sameTitle = this@XRayModel.request?.metaId == request.metaId
         this@XRayModel.request = request
         cast = null
-        launch { cast = quietly { castService.cast(request) }.orEmpty() }
+        launch {
+            // Direkt beim Start der Wiedergabe ist die Leitung am vollsten, daher ein zweiter Anlauf.
+            cast = quietly { castService.cast(request) }.orEmpty().ifEmpty {
+                delay(8000)
+                quietly { castService.cast(request) }.orEmpty()
+            }
+        }
         // Der Soundtrack gehört zum Titel, nicht zur Folge.
         if (!sameTitle || soundtracks == null) loadMusic()
     }

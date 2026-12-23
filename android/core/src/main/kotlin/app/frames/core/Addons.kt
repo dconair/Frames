@@ -153,13 +153,6 @@ class ContentService(private val client: AddonClient) {
         }
     }
 
-    /** Untertitel aller Addons, die welche für diesen Titel anbieten. */
-    suspend fun subtitles(type: String, id: String, addons: List<InstalledAddon>): List<Subtitle> = coroutineScope {
-        addons.providing("subtitles", type, id)
-            .map { addon -> async { attempt { client.subtitles(addon, type, id) }.orEmpty() } }.awaitAll()
-            .flatten().distinctBy { it.url }
-    }
-
     /** Suche über alle Kataloge, die das unterstützen. Ergebnis je Katalog, leere fallen weg. */
     suspend fun search(query: String, addons: List<InstalledAddon>): List<Pair<CatalogRef, List<Meta>>> = coroutineScope {
         val term = query.trim()
