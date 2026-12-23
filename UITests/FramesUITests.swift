@@ -474,6 +474,10 @@ final class FramesUITests: XCTestCase {
         print("FRAMES-UI X-Ray Musik gefunden=\(hasMusic)")
         XCTAssertTrue(hasMusic, "Im X-Ray fehlt der Soundtrack.")
         sleep(3)
+        #if os(iOS)
+        // Die Besetzung war gescrollt. Die Musik beginnt trotzdem oben.
+        XCTAssertTrue(music.isHittable, "Die Musik öffnet mitten in der Liste.")
+        #endif
         snap("33-XRay-Musik")
 
         #if os(tvOS)
@@ -723,6 +727,11 @@ final class FramesUITests: XCTestCase {
         XCTAssertTrue(counting, "Im Abspann erscheint keine Karte zur nächsten Folge.")
         sleep(2)
         snap("31-Folgen-Countdown")
+        #if os(iOS)
+        // „Nächste Folge“ steht in einer Zeile, auch auf dem schmalen iPhone.
+        let next = app.buttons["next-episode-play"]
+        if next.exists { XCTAssertLessThanOrEqual(next.frame.height, 50, "Die Taste „Nächste Folge“ bricht um.") }
+        #endif
         sleep(4)
         snap("32-Folgen-Countdown-später")
 
@@ -980,6 +989,61 @@ final class FramesUITests: XCTestCase {
             }
         }
     }
+
+    #if os(iOS)
+    /// In der Pause liegen Hülle, Vorschau und Tasten nebeneinander, ohne sich zu verdecken, hochkant und quer.
+    /// Mit Folgen, Ton und Untertiteln sind dabei alle Tasten zu sehen, die der Player haben kann.
+    func testPlayerAnordnung() {
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-frames-gast", "-frames-disc-titel", "breakingbad", "-frames-disc", "sleeve", "-frames-spuren",
+        ]
+        app.launchEnvironment = ["FRAMES_TEST_VIDEO": sampleMP4]
+        XCUIDevice.shared.orientation = .portrait
+        defer { XCUIDevice.shared.orientation = .portrait }
+        app.launch()
+        let status = app.descendants(matching: .any)["player-status"]
+        XCTAssertTrue(status.waitForExistence(timeout: 30), "Der Player ist nicht erschienen.")
+        _ = wait(for: "bild=true", in: status, seconds: 60)
+        sleep(4)
+        pausePlayer(in: app)
+        let sleeve = app.descendants(matching: .any)["pause-disc"].firstMatch
+        XCTAssertTrue(sleeve.waitForExistence(timeout: 15), "Die Hülle fehlt.")
+
+        for (name, orientation) in [("hochkant", UIDeviceOrientation.portrait), ("quer", .landscapeLeft)] {
+            XCUIDevice.shared.orientation = orientation
+            sleep(4)
+            snap("74-Anordnung-\(name)")
+            let play = app.buttons.matching(NSPredicate(format: "label CONTAINS 'WEITER'")).firstMatch
+            let back = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '«'")).firstMatch
+            let forward = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '10 S'")).firstMatch
+            guard play.exists, back.exists, forward.exists else {
+                XCTFail("In der Pause fehlen die Tasten in der Mitte (\(name)).")
+                continue
+            }
+            // Die Tasten bleiben in der Mitte, statt bei der Pause nach oben zu springen.
+            XCTAssertEqual(play.frame.midX, app.frame.midX, accuracy: 3, name)
+            XCTAssertEqual(play.frame.midY, app.frame.midY, accuracy: 3, name)
+            let teaser = app.descendants(matching: .any)["xray-teaser"].firstMatch
+            for button in [play, back, forward] {
+                XCTAssertFalse(sleeve.frame.intersects(button.frame), "Die Hülle verdeckt „\(button.label)“ (\(name)).")
+                if teaser.exists {
+                    XCTAssertFalse(teaser.frame.intersects(button.frame), "Die Vorschau verdeckt „\(button.label)“ (\(name)).")
+                }
+            }
+            for label in ["FOLGEN", "NÄCHSTE FOLGE  »", "X-RAY", "TON", "UNTERTITEL"] {
+                let button = app.buttons[label].firstMatch
+                guard button.waitForExistence(timeout: 10) else {
+                    XCTFail("„\(label)“ fehlt (\(name)).")
+                    continue
+                }
+                XCTAssertLessThanOrEqual(button.frame.height, 50, "„\(label)“ bricht um (\(name)).")
+                XCTAssertTrue(app.frame.contains(button.frame), "„\(label)“ ragt aus dem Bild (\(name)).")
+            }
+            print("FRAMES-UI Anordnung \(name): Hülle \(sleeve.frame), Weiter \(play.frame), Vorschau \(teaser.exists ? teaser.frame : .zero)")
+        }
+    }
+    #endif
 
     /// Hält das Testvideo an: auf dem Fernseher mit „Auswählen“, auf dem iPhone über die Taste in der Mitte.
     private func pausePlayer(in app: XCUIApplication) {

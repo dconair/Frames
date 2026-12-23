@@ -11,34 +11,47 @@ public struct SoundtrackService: Sendable {
     private let transport: HTTPTransport
     private let base: URL
     private let pause: Duration
+    private let cache: SoundtrackCache?
     /// MusicBrainz verlangt, dass sich jede Anwendung mit Namen meldet.
     static let userAgent = "Frames/0.1 (Stremio-Client)"
 
     public init(
         transport: HTTPTransport = URLSessionTransport(),
         base: URL = URL(string: "https://musicbrainz.org/ws/2")!,
-        pause: Duration = .milliseconds(1100)
+        pause: Duration = .milliseconds(1100),
+        cache: SoundtrackCache? = nil
     ) {
         self.transport = transport
         self.base = base
         self.pause = pause
+        self.cache = cache
     }
 
     /// Bis zu `limit` Alben mit ihren Stücken. Wirft, wenn MusicBrainz nicht antwortet,
     /// damit die App „erneut versuchen“ anbieten kann statt „kein Soundtrack“ zu melden.
     public func soundtracks(for request: XRayRequest, limit: Int = 2) async throws -> [XRaySoundtrack] {
+        // Der Soundtrack gehört zum Titel, nicht zur Folge: ab der zweiten Folge ist keine Anfrage mehr nötig.
+        if let known = await cache?.albums(for: request) { return known }
         let query = "releasegroup:\"\(request.name.replacingOccurrences(of: "\"", with: ""))\" AND secondarytype:soundtrack"
         guard let found: MBGroupSearch = try await get("release-group", ["query": query, "limit": "15"]) else { return [] }
         let picked = Self.pick(found.groups, for: request).prefix(limit)
         var result = [XRaySoundtrack]()
         for group in picked {
-            let releases: MBReleaseBrowse? = try await get(
-                "release", ["release-group": group.id, "inc": "recordings+artist-credits", "status": "official", "limit": "1"]
-            )
+            let releases: MBReleaseBrowse?
+            do {
+                releases = try await get(
+                    "release", ["release-group": group.id, "inc": "recordings+artist-credits", "status": "official", "limit": "1"]
+                )
+            } catch {
+                // Ein Album ist schon da: lieber das zeigen als eine Fehlermeldung. Gemerkt wird es so nicht.
+                if !result.isEmpty { return result }
+                throw error
+            }
             let tracks = releases?.releases.first?.tracks ?? []
             guard !tracks.isEmpty else { continue }
             result.append(XRaySoundtrack(id: group.id, title: group.title, year: group.year, isScore: group.isScore, tracks: tracks))
         }
+        if !result.isEmpty { await cache?.store(result, for: request) }
         return result
     }
 
@@ -74,9 +87,12 @@ public struct SoundtrackService: Sendable {
         var lastError = FramesError.network("MusicBrainz antwortet nicht")
         for attempt in 0..<4 {
             await Self.throttle.wait(pause * (1 << attempt))
+            // Wer den Player schließt oder weiterschaltet, belegt keinen Platz in der Schlange mehr.
+            try Task.checkCancellation()
             do {
                 let response = try await send(url)
-                if response.status == 503 || response.status == 429 {
+                // Störungen beim Dienst heißen nicht „kein Soundtrack“.
+                if response.status == 429 || response.status >= 500 {
                     lastError = .http(response.status)
                     continue
                 }
@@ -104,6 +120,57 @@ public struct SoundtrackService: Sendable {
         } catch {
             throw FramesError.network(error.localizedDescription)
         }
+    }
+}
+
+/// Merkt sich gefundene Soundtracks je Titel, auch über Neustarts hinweg. Leere Ergebnisse werden nicht gemerkt.
+public actor SoundtrackCache {
+    /// Liegt im Cache-Ordner des Geräts. Das System darf die Datei jederzeit löschen.
+    public static let shared = SoundtrackCache(
+        file: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?.appendingPathComponent("soundtracks.json")
+    )
+
+    private struct Entry: Codable {
+        var albums: [XRaySoundtrack]
+        var date: Date
+    }
+
+    private let file: URL?
+    private let maxAge: TimeInterval
+    private let limit: Int
+    private var entries: [String: Entry]?
+
+    public init(file: URL?, maxAge: TimeInterval = 30 * 24 * 3600, limit: Int = 200) {
+        self.file = file
+        self.maxAge = maxAge
+        self.limit = limit
+    }
+
+    func albums(for request: XRayRequest) -> [XRaySoundtrack]? {
+        guard let entry = loaded()[Self.key(for: request)], -entry.date.timeIntervalSinceNow < maxAge else { return nil }
+        return entry.albums
+    }
+
+    func store(_ albums: [XRaySoundtrack], for request: XRayRequest) {
+        var all = loaded()
+        all[Self.key(for: request)] = Entry(albums: albums, date: Date())
+        while all.count > limit, let oldest = all.min(by: { $0.value.date < $1.value.date }) { all[oldest.key] = nil }
+        entries = all
+        guard let file, let data = try? JSONEncoder().encode(all) else { return }
+        try? data.write(to: file, options: .atomic)
+    }
+
+    private func loaded() -> [String: Entry] {
+        if let entries { return entries }
+        let stored = file.flatMap { try? Data(contentsOf: $0) }.flatMap { try? JSONDecoder().decode([String: Entry].self, from: $0) } ?? [:]
+        entries = stored
+        return stored
+    }
+
+    /// Dieselben Angaben, nach denen auch gesucht wird. Staffel und Folge gehören nicht dazu.
+    private static func key(for request: XRayRequest) -> String {
+        [normalizedName(request.name), request.isSeries ? "serie" : "film", request.isSeries ? "" : request.year.map(String.init) ?? ""]
+            .joined(separator: "|")
     }
 }
 

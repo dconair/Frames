@@ -91,6 +91,8 @@ private struct PlayerStage: View {
     @State private var disc = PauseDiscModel()
     /// Das Ruhebild liegt über dem Bild. Jede Taste weckt, „Auswählen“ spielt weiter.
     @State private var resting = false
+    /// Größe ohne die sicheren Ränder. Daraus folgt, wie viel Platz Hülle und Vorschau neben den Tasten haben.
+    @State private var stage: CGSize = .zero
     @FocusState private var focus: FocusTarget?
 
     private var pauseStyle: PauseDiscStyle { model.settings.pauseDisc }
@@ -102,6 +104,18 @@ private struct PlayerStage: View {
     /// In der Pause, mit Bild, ohne offene Liste und nicht am Ende des Films.
     private var isPausedOnPicture: Bool {
         !session.isPlaying && session.hasPicture && !session.isBusy && !session.hasEnded && session.failure == nil && panel == nil
+    }
+
+    /// Noch kein Bild oder der Puffer ist leer.
+    private var isLoading: Bool { session.failure == nil && (session.isBusy || !session.hasPicture) }
+
+    /// Die Tasten in der Mitte gibt es nur zum Antippen, auf dem Fernseher übernimmt die Fernbedienung.
+    private var showsTransport: Bool {
+        #if os(tvOS)
+        false
+        #else
+        controlsVisible && session.failure == nil
+        #endif
     }
 
     private enum Panel {
@@ -121,7 +135,7 @@ private struct PlayerStage: View {
 
             if let failure = session.failure {
                 SignalNotice("Wiedergabe nicht möglich", detail: failure)
-            } else if session.isBusy || !session.hasPicture {
+            } else if isLoading, !showsTransport {
                 ProgressView()
                     .tint(Signal.Palette.lime)
                     .scaleEffect(1.6)
@@ -132,6 +146,12 @@ private struct PlayerStage: View {
             if controlsVisible {
                 controls.transition(.opacity.combined(with: .scale(scale: 1.02)))
             }
+
+            #if !os(tvOS)
+            if showsTransport {
+                transport.transition(.opacity)
+            }
+            #endif
 
             pauseDiscLayer
 
@@ -183,8 +203,10 @@ private struct PlayerStage: View {
                     )
             }
         }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { stage = $0 }
         .animation(Signal.Motion.sheet, value: controlsVisible)
         .animation(Signal.Motion.sheet, value: panel)
+        .animation(Signal.Motion.focus, value: isLoading)
         .animation(.easeInOut(duration: 0.6), value: resting)
         .animation(Signal.Motion.sheet, value: session.isPlaying)
         .onAppear {
@@ -339,6 +361,72 @@ private struct PlayerStage: View {
 
     // MARK: Bedienung
 
+    #if !os(tvOS)
+    /// Breite und Höhe der Tasten in der Mitte: zweimal Spulen, dazwischen „Weiter“ oder „Pause“.
+    private static let transportSize = (width: 296.0, height: 52.0)
+
+    /// Spulen, Pause und Weiter, immer genau in der Mitte des Bildes. Früher standen sie in derselben Spalte
+    /// wie die Vorschau darunter und sprangen bei jeder Pause ein Stück nach oben.
+    private var transport: some View {
+        HStack(spacing: Signal.pt(28)) {
+            // Die Beschriftung bleibt in einer Zeile, auch wenn in der Mitte die Disc Platz braucht.
+            Button("«  \(model.settings.skipBackward.label)") { skip(.backward) }
+                .buttonStyle(SignalButtonStyle(onPicture: true))
+                .lineLimit(1)
+                .fixedSize()
+            if pauseStyle == .center, isPausedOnPicture, let label = disc.label {
+                Button {
+                    session.togglePlay()
+                    scheduleHide()
+                } label: {
+                    PauseCenterDisc(
+                        label: label, look: discLook, diameter: max(104, Signal.pt(210)),
+                        period: model.settings.discSpeed.seconds, caption: "▶  WEITER"
+                    )
+                }
+                .buttonStyle(.plain)
+                .transition(.scale(scale: 0.6).combined(with: .opacity))
+            } else {
+                playPause
+            }
+            Button("\(model.settings.skipForward.label)  »") { skip(.forward) }
+                .buttonStyle(SignalButtonStyle(onPicture: true))
+                .lineLimit(1)
+                .fixedSize()
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .ignoresSafeArea()
+    }
+
+    /// Beim Laden dreht sich an der Stelle der Taste der Ladekreis, statt halb dahinter hervorzuschauen.
+    /// „Pause“ ist so breit wie „Weiter“, damit die Tasten daneben beim Wechsel stehen bleiben.
+    private var playPause: some View {
+        Button {
+            session.togglePlay()
+            scheduleHide()
+        } label: {
+            ZStack {
+                Text("▶  WEITER").hidden()
+                Text(session.isPlaying ? "PAUSE" : "▶  WEITER")
+            }
+            .lineLimit(1)
+            .fixedSize()
+        }
+        .buttonStyle(SignalButtonStyle(.primary))
+        .accessibilityLabel(session.isPlaying ? "PAUSE" : "▶  WEITER")
+        .opacity(isLoading ? 0 : 1)
+        .disabled(isLoading)
+        .overlay {
+            if isLoading {
+                ProgressView()
+                    .tint(Signal.Palette.lime)
+                    .scaleEffect(1.6)
+                    .transition(.opacity)
+            }
+        }
+    }
+    #endif
+
     private var controls: some View {
         VStack(spacing: 0) {
             HStack(alignment: .top, spacing: Signal.pt(24)) {
@@ -364,42 +452,8 @@ private struct PlayerStage: View {
 
             Spacer(minLength: 0)
 
-            #if !os(tvOS)
-            HStack(spacing: Signal.pt(28)) {
-                // Die Beschriftung bleibt in einer Zeile, auch wenn in der Mitte die Disc Platz braucht.
-                Button("«  \(model.settings.skipBackward.label)") { skip(.backward) }
-                    .buttonStyle(SignalButtonStyle())
-                    .lineLimit(1)
-                    .fixedSize()
-                if pauseStyle == .center, isPausedOnPicture, let label = disc.label {
-                    Button {
-                        session.togglePlay()
-                        scheduleHide()
-                    } label: {
-                        PauseCenterDisc(
-                            label: label, look: discLook, diameter: max(104, Signal.pt(210)),
-                            period: model.settings.discSpeed.seconds, caption: "▶  WEITER"
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    .transition(.scale(scale: 0.6).combined(with: .opacity))
-                } else {
-                    Button(session.isPlaying ? "PAUSE" : "▶  WEITER") {
-                        session.togglePlay()
-                        scheduleHide()
-                    }
-                    .buttonStyle(SignalButtonStyle(.primary))
-                }
-                Button("\(model.settings.skipForward.label)  »") { skip(.forward) }
-                    .buttonStyle(SignalButtonStyle())
-                    .lineLimit(1)
-                    .fixedSize()
-            }
-            Spacer(minLength: 0)
-            #endif
-
-            if !session.isPlaying, session.hasPicture, panel == nil {
-                XRayTeaser(model: xray)
+            if !session.isPlaying, session.hasPicture, panel == nil, hasRoomForTeaser {
+                XRayTeaser(model: xray, maxWidth: teaserWidth)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.bottom, Signal.pt(20))
                     .transition(.opacity.combined(with: .move(edge: .leading)))
@@ -418,39 +472,8 @@ private struct PlayerStage: View {
             ScrubBar(session: session, previewEnabled: model.settings.scrubPreview) { scheduleHide() }
                 .padding(.bottom, Signal.pt(22))
 
-            HStack(spacing: Signal.Control.spacing) {
-                #if os(tvOS)
-                Text("◀ \(model.settings.skipBackward.label)   ·   \(model.settings.skipForward.label) ▶")
-                    .font(.signalMono(15))
-                    .foregroundStyle(Signal.Palette.textMuted)
-                #endif
-                Spacer(minLength: 0)
-                if flow.isSeries {
-                    Button("FOLGEN") { open(.episodes) }
-                        .buttonStyle(SignalButtonStyle())
-                        .focused($focus, equals: .episodes)
-                        .accessibilityIdentifier("episodes-button")
-                }
-                if flow.next != nil {
-                    Button("NÄCHSTE FOLGE  »") { flow.playNext(settings: model.settings) }
-                        .buttonStyle(SignalButtonStyle())
-                }
-                if !xray.isEmpty {
-                    Button("X-RAY") { openXRay() }
-                        .buttonStyle(SignalButtonStyle())
-                        .focused($focus, equals: .xray)
-                        .accessibilityIdentifier("xray-button")
-                }
-                if session.audioTracks.count > 1 {
-                    Button("TON") { open(.audio) }
-                        .buttonStyle(SignalButtonStyle())
-                }
-                if !session.subtitleTracks.isEmpty {
-                    Button("UNTERTITEL") { open(.subtitles) }
-                        .buttonStyle(SignalButtonStyle())
-                }
-            }
-            .focused($focus, equals: .tracks)
+            bottomButtons
+                .focused($focus, equals: .tracks)
             #if os(tvOS)
             // Von den Tasten führt „hoch“ zurück ins Bild.
             .onMoveCommand { direction in
@@ -472,6 +495,65 @@ private struct PlayerStage: View {
             )
             .ignoresSafeArea()
             .allowsHitTesting(false)
+        }
+    }
+
+    /// Die Tasten unter der Zeitleiste.
+    private var bottomButtons: some View {
+        #if os(iOS)
+        // Mit Folgen, Ton und Untertiteln werden es bis zu fünf Tasten. Hochkant wandern die letzten in eine zweite Zeile,
+        // statt dass die Wörter in den Tasten umbrechen.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: Signal.Control.spacing) {
+                Spacer(minLength: 0)
+                panelButtons
+            }
+            SignalFlow(spacing: Signal.Control.spacing) { panelButtons }
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        #else
+        HStack(spacing: Signal.Control.spacing) {
+            #if os(tvOS)
+            Text("◀ \(model.settings.skipBackward.label)   ·   \(model.settings.skipForward.label) ▶")
+                .font(.signalMono(15))
+                .foregroundStyle(Signal.Palette.textMuted)
+            #endif
+            Spacer(minLength: 0)
+            panelButtons
+        }
+        #endif
+    }
+
+    @ViewBuilder
+    private var panelButtons: some View {
+        if flow.isSeries {
+            Button("FOLGEN") { open(.episodes) }
+                .buttonStyle(SignalButtonStyle())
+                .lineLimit(1)
+                .focused($focus, equals: .episodes)
+                .accessibilityIdentifier("episodes-button")
+        }
+        if flow.next != nil {
+            Button("NÄCHSTE FOLGE  »") { flow.playNext(settings: model.settings) }
+                .buttonStyle(SignalButtonStyle())
+                .lineLimit(1)
+        }
+        if !xray.isEmpty {
+            Button("X-RAY") { openXRay() }
+                .buttonStyle(SignalButtonStyle())
+                .lineLimit(1)
+                .focused($focus, equals: .xray)
+                .accessibilityIdentifier("xray-button")
+        }
+        if session.audioTracks.count > 1 || TestHooks.showsTrackButtons {
+            Button("TON") { open(.audio) }
+                .buttonStyle(SignalButtonStyle())
+                .lineLimit(1)
+        }
+        if !session.subtitleTracks.isEmpty || TestHooks.showsTrackButtons {
+            Button("UNTERTITEL") { open(.subtitles) }
+                .buttonStyle(SignalButtonStyle())
+                .lineLimit(1)
         }
     }
 
@@ -574,6 +656,39 @@ private struct PlayerStage: View {
 
     // MARK: Disc beim Pausieren
 
+    /// Quer auf dem iPhone reicht die Vorschau bis auf die Höhe der Tasten. Dort bekommt sie nur den Platz links davon.
+    private var teaserWidth: CGFloat? {
+        #if os(iOS)
+        if heightClass == .compact, stage.width > 0 {
+            return stage.width / 2 - Self.transportSize.width / 2 - 10 - max(20, Signal.pt(80))
+        }
+        #endif
+        return nil
+    }
+
+    /// Auf dem kleinsten iPhone hochkant bliebe unter den Tasten kein Platz für die Vorschau. Die Taste „X-Ray“ bleibt.
+    private var hasRoomForTeaser: Bool {
+        #if os(iOS)
+        if heightClass == .regular, widthClass == .compact { return stage.height == 0 || stage.height >= 660 }
+        #endif
+        return true
+    }
+
+    /// Breite der Hülle. Auf kleinen Bildschirmen schrumpft sie, damit sie die Tasten in der Mitte frei lässt.
+    private var sleeveWidth: CGFloat? {
+        let preferred = max(104, Signal.pt(250))
+        #if os(tvOS)
+        return preferred
+        #else
+        return PlayerLayout.sleeveWidth(
+            preferred: Double(preferred), stage: (Double(stage.width), Double(stage.height)),
+            top: Double(sleeveTop), trailing: Double(max(20, Signal.pt(80))), controls: Self.transportSize,
+            aspect: Double(DiscGeometry.caseSize.height / DiscGeometry.caseSize.width),
+            overhang: Double(DiscGeometry.discToCase * 0.6)
+        ).map { CGFloat($0) }
+        #endif
+    }
+
     /// Auf dem schmalen iPhone hochkant liegt die Hülle unter dem Titel, sonst würde sie lange Titel verdecken.
     private var sleeveTop: CGFloat {
         #if os(iOS)
@@ -586,9 +701,9 @@ private struct PlayerStage: View {
     @ViewBuilder
     private var pauseDiscLayer: some View {
         if let label = disc.label, isPausedOnPicture, !resting {
-            if pauseStyle == .sleeve, controlsVisible {
+            if pauseStyle == .sleeve, controlsVisible, let sleeveWidth {
                 CaseWithDisc(
-                    label: label, look: discLook, caseWidth: max(104, Signal.pt(250)), spinning: true,
+                    label: label, look: discLook, caseWidth: sleeveWidth, spinning: true,
                     period: model.settings.discSpeed.seconds, towardLeading: true, reach: 0.6
                 )
                 .accessibilityElement(children: .contain)
@@ -645,7 +760,7 @@ private struct PlayerStage: View {
                             flow.watchSegment()
                             focusSoon(.segmentSkip)
                         }
-                        .buttonStyle(SignalButtonStyle(.secondary))
+                        .buttonStyle(SignalButtonStyle(.secondary, onPicture: true))
                         .shadow(color: .black.opacity(0.6), radius: 18, y: 8)
                         .accessibilityIdentifier("segment-watch")
                         .focused($focus, equals: .segmentWatch)

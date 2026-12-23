@@ -128,7 +128,94 @@ final class XRayTests: XCTestCase {
         XCTAssertEqual(mock.requests.count, 4)
     }
 
+    func testServerErrorIsNotNoSoundtrack() async {
+        let mock = MockTransport()
+        mock.on("release-group?", status: 502, json: "")
+        let service = SoundtrackService(transport: mock, pause: .zero)
+        do {
+            _ = try await service.soundtracks(for: XRayRequest(metaId: "tt1", type: "movie", name: "X"))
+            XCTFail("Eine Störung darf nicht „kein Soundtrack“ heißen.")
+        } catch {
+            XCTAssertEqual(error as? FramesError, .http(502))
+        }
+    }
+
+    func testKeepsFirstAlbumWhenSecondFails() async throws {
+        let mock = MockTransport()
+        mock.on("release-group?", json: """
+        {"release-groups": [{"id": "rg1", "title": "Breaking Bad: Music From the Original Series"},
+                            {"id": "rg2", "title": "Breaking Bad: Original Score"}]}
+        """)
+        mock.on("release-group=rg1", json: #"{"releases": [{"media": [{"tracks": [{"id": "t1", "title": "Out of Time Man"}]}]}]}"#)
+        mock.on("release-group=rg2", status: 503, json: "{}")
+        let service = SoundtrackService(transport: mock, pause: .zero)
+        let result = try await service.soundtracks(for: XRayRequest(metaId: "tt0903747", type: "series", name: "Breaking Bad"))
+        XCTAssertEqual(result.map(\.id), ["rg1"])
+    }
+
+    func testSoundtrackIsRememberedForNextEpisodeAndRestart() async throws {
+        let mock = MockTransport()
+        mock.on("release-group?", json: #"{"release-groups": [{"id": "rg1", "title": "Breaking Bad: Music From the Original Series"}]}"#)
+        mock.on("release?", json: #"{"releases": [{"media": [{"tracks": [{"id": "t1", "title": "Out of Time Man"}]}]}]}"#)
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("soundtracks-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        func episode(_ number: Int) -> XRayRequest {
+            XRayRequest(metaId: "tt0903747", type: "series", name: "Breaking Bad", videoId: "tt0903747:1:\(number)")
+        }
+        let service = SoundtrackService(transport: mock, pause: .zero, cache: SoundtrackCache(file: file))
+        let first = try await service.soundtracks(for: episode(1))
+        let count = mock.requests.count
+        let second = try await service.soundtracks(for: episode(2))
+        XCTAssertEqual(first, second)
+        XCTAssertEqual(mock.requests.count, count)
+
+        // Neuer Start der App, MusicBrainz antwortet nicht: der Soundtrack ist trotzdem da.
+        let offline = MockTransport()
+        offline.on("release-group?", status: 503, json: "{}")
+        let restarted = SoundtrackService(transport: offline, pause: .zero, cache: SoundtrackCache(file: file))
+        let again = try await restarted.soundtracks(for: episode(3))
+        XCTAssertEqual(again, first)
+        XCTAssertTrue(offline.requests.isEmpty)
+
+        // Zu alte Einträge gelten nicht mehr.
+        let expired = await SoundtrackCache(file: file, maxAge: 0).albums(for: episode(1))
+        XCTAssertNil(expired)
+    }
+
     // MARK: Spotify
+
+    func testSpotifyNeverPicksAnotherSong() async throws {
+        let mock = MockTransport()
+        mock.on("v1/search", json: """
+        {"tracks": {"items": [
+          {"uri": "spotify:track:other", "name": "Something Else", "artists": [{"name": "Dave Porter"}]},
+          {"uri": "spotify:track:near", "name": "Matchestick", "artists": [{"name": "Dave Porter"}]}
+        ]}}
+        """)
+        let client = SpotifyClient(clientId: "0123456789abcdef0123456789abcdef", transport: mock)
+        let token = SpotifyToken(accessToken: "tok", refreshToken: nil, expiresAt: Date().addingTimeInterval(3600))
+        let track = try await client.findTrack(title: "Matches", artist: "Dave Porter", token: token)
+        XCTAssertNil(track)
+        // Zweiter, freier Versuch ohne Feldnamen.
+        XCTAssertEqual(mock.requests.count, 2)
+        let loose = try XCTUnwrap(mock.requests.last?.url?.absoluteString.removingPercentEncoding)
+        XCTAssertTrue(loose.contains("q=Matches Dave Porter"), loose)
+    }
+
+    func testSpotifyPrefersMatchingArtist() async throws {
+        let mock = MockTransport()
+        mock.on("v1/search", json: """
+        {"tracks": {"items": [
+          {"uri": "spotify:track:cover", "name": "Baby Blue", "artists": [{"name": "Karaoke Stars"}]},
+          {"uri": "spotify:track:original", "name": "Baby Blue - Remastered 2010", "artists": [{"name": "Badfinger"}]}
+        ]}}
+        """)
+        let client = SpotifyClient(clientId: "0123456789abcdef0123456789abcdef", transport: mock)
+        let token = SpotifyToken(accessToken: "tok", refreshToken: nil, expiresAt: Date().addingTimeInterval(3600))
+        let track = try await client.findTrack(title: "Baby Blue", artist: "Badfinger", token: token)
+        XCTAssertEqual(track?.uri, "spotify:track:original")
+        XCTAssertEqual(mock.requests.count, 1)
+    }
 
     func testSpotifyAuthorizeURLUsesPKCE() throws {
         let client = SpotifyClient(clientId: " 0123456789abcdef0123456789abcdef ")

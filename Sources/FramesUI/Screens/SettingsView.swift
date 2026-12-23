@@ -163,7 +163,7 @@ private struct TMDBKeyRow: View {
                 HStack(spacing: Signal.Control.spacing) {
                     TextField("API-Schlüssel", text: $key)
                         .font(.signalMono(18))
-                        .foregroundStyle(Signal.Palette.text)
+                        .signalFieldText()
                         .autocorrectionDisabled()
                         .onSubmit { save() }
                         #if os(iOS)
@@ -236,7 +236,7 @@ private struct LogoDiscSettings: View {
     }
 }
 
-/// Viele Optionen in einer Zeile. Passt die Zeile nicht, lässt sie sich seitwärts schieben, statt die Wörter umzubrechen.
+/// Viele Optionen in einer Zeile. Passt sie nicht, wandern die letzten in die nächste Zeile, statt über den Rand der Karte zu ragen.
 private struct WideSegments<Value: Hashable>: View {
     let options: [(Value, String)]
     @Binding var selection: Value
@@ -250,13 +250,7 @@ private struct WideSegments<Value: Hashable>: View {
         ViewThatFits(in: .horizontal) {
             SignalSegments(options, selection: $selection)
                 .fixedSize(horizontal: true, vertical: false)
-            ScrollView(.horizontal) {
-                SignalSegments(options, selection: $selection)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .padding(.vertical, 4)
-            }
-            .scrollIndicators(.hidden)
-            .scrollClipDisabled()
+            SignalSegments(options, selection: $selection, wraps: true)
         }
     }
 }
@@ -350,7 +344,7 @@ private struct FanartKeyRow: View {
                 HStack(spacing: Signal.Control.spacing) {
                     TextField("API-Schlüssel", text: $key)
                         .font(.signalMono(18))
-                        .foregroundStyle(Signal.Palette.text)
+                        .signalFieldText()
                         .autocorrectionDisabled()
                         .onSubmit { save() }
                         #if os(iOS)
@@ -409,7 +403,7 @@ private struct SpotifySettings: View {
             SettingRow("Spotify-Client-ID", detail: "Aus deiner App auf developer.spotify.com") {
                 TextField("32 Zeichen", text: $spotify.clientId)
                     .font(.signalMono(18))
-                    .foregroundStyle(Signal.Palette.text)
+                    .signalFieldText()
                     .autocorrectionDisabled()
                     .accessibilityIdentifier("spotify-client-id")
                     #if os(iOS)

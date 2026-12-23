@@ -121,7 +121,11 @@ enum TestHooks {
             )
         }
     }
+
+    /// „Ton“ und „Untertitel“ auch ohne passende Spuren zeigen, damit alle Tasten unten im Player zu sehen sind.
+    static var showsTrackButtons: Bool { process.arguments.contains("-frames-spuren") }
     #else
+    static let showsTrackButtons = false
     static let setupDemo = false
     static var transport: any HTTPTransport { URLSessionTransport() }
     static let demoEmail = ""

@@ -48,6 +48,7 @@ final class SpotifyAccount {
     private var lookedUp: Set<String> = []
 
     private(set) var token: SpotifyToken?
+    @ObservationIgnored private var renewal: Task<SpotifyToken, any Error>?
     private(set) var isConnecting = false
     /// Zustand je Song aus dem X-Ray, nach `XRayTrack.id`.
     private(set) var states: [String: SaveState] = [:]
@@ -84,19 +85,29 @@ final class SpotifyAccount {
     /// Sucht den Song bei Spotify, sobald seine Zeile erscheint, damit das Cover des Originalalbums zu sehen ist.
     func lookUp(_ track: XRayTrack) async {
         guard isConnected, lookedUp.insert(track.id).inserted else { return }
-        if let found = try? await find(track) { matches[track.id] = found }
+        do {
+            if let found = try await find(track) { matches[track.id] = found }
+        } catch {
+            // Keine Antwort ist kein Ergebnis: beim nächsten Erscheinen der Zeile noch einmal fragen.
+            lookedUp.remove(track.id)
+        }
     }
 
     private func find(_ track: XRayTrack) async throws -> SpotifyTrack? {
         if let known = matches[track.id] { return known }
-        var current = try await freshToken()
+        let client = client
+        return try await authorized { try await client.findTrack(title: track.title, artist: track.artist, token: $0) }
+    }
+
+    /// Führt eine Anfrage mit gültigem Zugang aus. Ist er abgelaufen, bevor die Uhr es wusste, einmal erneuern und nochmal.
+    private func authorized<Result: Sendable>(_ request: @MainActor (SpotifyToken) async throws -> Result) async throws -> Result {
+        let current = try await freshToken()
         do {
-            return try await client.findTrack(title: track.title, artist: track.artist, token: current)
+            return try await request(current)
         } catch FramesError.notLoggedIn {
-            // Der Zugang ist abgelaufen, bevor die Uhr es wusste. Einmal erneuern und nochmal.
-            current = try await client.refresh(current)
-            store(current)
-            return try await client.findTrack(title: track.title, artist: track.artist, token: current)
+            // Hat eine andere Zeile inzwischen erneuert, reicht deren Zugang.
+            let renewed = token != nil && token != current ? try await freshToken() : try await renew(current)
+            return try await request(renewed)
         }
     }
 
@@ -146,12 +157,12 @@ final class SpotifyAccount {
                 return
             }
             matches[track.id] = found
-            let current = try await freshToken()
+            let client = client
             switch destination {
             case .liked:
-                try await client.save(uris: [found.uri], token: current)
+                try await authorized { try await client.save(uris: [found.uri], token: $0) }
             case .playlist:
-                try await addToFramesPlaylist(found.uri, token: current)
+                try await authorized { try await self.addToFramesPlaylist(found.uri, token: $0) }
             }
             states[track.id] = .saved
         } catch FramesError.notLoggedIn {
@@ -180,7 +191,20 @@ final class SpotifyAccount {
     private func freshToken() async throws -> SpotifyToken {
         guard let token else { throw FramesError.notLoggedIn }
         guard token.isExpired else { return token }
-        let renewed = try await client.refresh(token)
+        return try await renew(token)
+    }
+
+    /// Spotify gibt beim Erneuern auch einen neuen Schlüssel fürs nächste Mal aus, der alte gilt dann nicht mehr.
+    /// Fragen viele Zeilen gleichzeitig, darf deshalb nur eine erneuern, die anderen warten auf dasselbe Ergebnis.
+    private func renew(_ old: SpotifyToken) async throws -> SpotifyToken {
+        if let renewal { return try await renewal.value }
+        let client = client
+        let task = Task { try await client.refresh(old) }
+        renewal = task
+        defer { renewal = nil }
+        let renewed = try await task.value
+        // Zwischendurch getrennt: dann nicht wieder verbinden.
+        guard token != nil else { throw FramesError.notLoggedIn }
         store(renewed)
         return renewed
     }
