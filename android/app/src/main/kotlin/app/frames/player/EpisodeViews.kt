@@ -180,7 +180,7 @@ fun EpisodesPanel(flow: EpisodeFlow, onSelect: (Video) -> Unit, onClose: () -> U
     PlayerPanel(Signal.atLeast(420, 820), "Player // Folgen", onClose, header = {
         if (meta != null) {
             Text(meta.name, signal(32, 700), maxLines = 1)
-            if (meta.seasons.size > 1) SeasonPicker(meta.seasons, current, 0.dp) { season = it }
+            if (meta.seasons.size > 1) Box(Modifier.bleed(10.dp)) { SeasonPicker(meta.seasons, current, 10.dp) { season = it } }
         }
     }) {
         if (meta == null) return@PlayerPanel SignalNotice("Folgen werden geladen", isLoading = true)

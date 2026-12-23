@@ -141,6 +141,7 @@ class SegmentTests {
         assertNull("Eine Sekunde vor dem Ende lohnt kein Sprung.", segments.skippable(330.0, 2900.0))
         assertNull(segments.skippable(200.0, 2900.0))
         assertEquals(2843.0, segments.creditsStart(2905.0))
+        assertNull("Eine Marke hinter dem Ende stammt von einer anderen Schnittfassung.", segments.creditsStart(2700.0))
     }
 
     @Test

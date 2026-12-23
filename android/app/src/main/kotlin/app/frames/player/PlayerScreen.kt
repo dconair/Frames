@@ -214,14 +214,13 @@ private fun Stage(route: PlayerRoute, session: PlayerSession, flow: EpisodeFlow,
     val overlay = remember { FocusRequester() }
     var surfaceFocused by remember { mutableStateOf(false) }
 
-    /** Setzt den Fokus, sobald das Ziel gezeichnet ist. Direkt beim Einblenden greift er noch nicht. */
-    fun focus(target: FocusRequester, wait: Boolean = true) {
+    /** Setzt den Fokus sofort. Ist das Ziel noch nicht gezeichnet oder hält eine Tafel ihn noch fest, folgen weitere Versuche. */
+    fun focus(target: FocusRequester) {
         if (!Signal.isTv) return
         scope.launch {
-            if (wait) delay(80)
-            repeat(5) {
+            repeat(10) {
                 if (runCatching { target.requestFocus() }.getOrDefault(false)) return@launch
-                delay(120)
+                delay(80)
             }
         }
     }
@@ -232,7 +231,7 @@ private fun Stage(route: PlayerRoute, session: PlayerSession, flow: EpisodeFlow,
     fun wake() {
         resting = false
         showControls()
-        focus(surface, false)
+        focus(surface)
     }
     fun closePanel() {
         panel = null
@@ -265,7 +264,7 @@ private fun Stage(route: PlayerRoute, session: PlayerSession, flow: EpisodeFlow,
             delay(4000)
             controlsVisible = false
             // Taste und Karte bleiben stehen, wenn die Bedienung verschwindet, ihr Fokus also auch.
-            if (flow.activeSkip == null && flow.card == null) focus(surface, false)
+            if (flow.activeSkip == null && flow.card == null) focus(surface)
         } else if (pausedOnPicture && style == PauseDiscStyle.SCREENSAVER) {
             delay(settings.screensaverDelay * 1000L)
             // Nicht, solange eine Taste zum Überspringen oder die nächste Folge wartet oder der Fokus auf einer Taste liegt.
@@ -278,7 +277,7 @@ private fun Stage(route: PlayerRoute, session: PlayerSession, flow: EpisodeFlow,
     // Erscheint „Intro überspringen“ oder die Karte zur nächsten Folge, liegt der Fokus darauf.
     // Wer schon auf einer Taste unten steht, behält seinen Fokus.
     val offersSomething = flow.card != null || flow.activeSkip != null
-    LaunchedEffect(offersSomething, flow.card == null, flow.skipRemaining == null) {
+    LaunchedEffect(offersSomething, flow.card?.javaClass, flow.skipRemaining == null) {
         if (!Signal.isTv || panel != null) return@LaunchedEffect
         if (offersSomething) { if (surfaceFocused || flow.card != null) focus(overlay) } else focus(surface)
     }
@@ -288,7 +287,7 @@ private fun Stage(route: PlayerRoute, session: PlayerSession, flow: EpisodeFlow,
             resting -> wake()
             panel != null -> closePanel()
             flow.card != null && flow.card != EpisodeFlow.Card.Loading -> { flow.dismissCard(); focus(surface) }
-            Signal.isTv && controlsVisible && session.isPlaying -> { controlsVisible = false; focus(surface, false) }
+            Signal.isTv && controlsVisible && session.isPlaying -> { controlsVisible = false; focus(surface) }
             else -> onClose()
         }
     }
@@ -355,7 +354,7 @@ private fun Stage(route: PlayerRoute, session: PlayerSession, flow: EpisodeFlow,
         )
 
         AnimatedVisibility(controlsVisible, enter = fadeIn(Signal.Motion.sheet()), exit = fadeOut(Signal.Motion.sheet())) {
-            Controls(route, session, flow, xray, label, pausedOnPicture, buttons, onClose, ::skip, { touches += 1 }, ::open) { focus(surface, false) }
+            Controls(route, session, flow, xray, label, pausedOnPicture, buttons, onClose, ::skip, { touches += 1 }, ::open) { focus(surface) }
         }
 
         // Hülle oben rechts oder Disc in der Mitte (am Fernseher), solange angehalten ist.
@@ -375,7 +374,7 @@ private fun Stage(route: PlayerRoute, session: PlayerSession, flow: EpisodeFlow,
         }
 
         EpisodeOverlay(session, flow, controlsVisible, panel == null, overlay, ::skip, { showControls(); focus(buttons) }) {
-            focus(surface, false)
+            focus(surface)
         }
 
         AnimatedVisibility(

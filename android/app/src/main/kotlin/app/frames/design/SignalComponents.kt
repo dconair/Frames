@@ -66,6 +66,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -197,6 +198,13 @@ fun Modifier.signalFocusRing(focused: Boolean, radius: Dp = 8.dp, inset: Dp = if
             )
         }
     }
+}
+
+/** Ragt links und rechts über den Rand hinaus, damit eine rollende Reihe das Leuchten der äußeren Tasten nicht abschneidet. */
+fun Modifier.bleed(by: Dp): Modifier = layout { measurable, constraints ->
+    val extra = by.roundToPx()
+    val placed = measurable.measure(constraints.copy(minWidth = 0, maxWidth = constraints.maxWidth + 2 * extra))
+    layout((placed.width - 2 * extra).coerceAtLeast(0), placed.height) { placed.placeRelative(-extra, 0) }
 }
 
 // MARK: Badges

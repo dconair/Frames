@@ -46,11 +46,11 @@ class MediaSegments(segments: List<MediaSegment> = emptyList()) {
 
     /**
      * Ab hier läuft der Abspann. Ein Abschnitt in der ersten Hälfte gilt nicht: manche Quellen nennen
-     * den Vorspann mit Namen auch „credits“.
+     * den Vorspann mit Namen auch „credits“. Einer hinter dem Ende stammt von einer anderen Schnittfassung.
      */
     fun creditsStart(duration: Double): Double? = segments
         .filter { it.kind == SegmentKind.CREDITS || it.kind == SegmentKind.PREVIEW }
-        .filter { duration <= 0 || it.start >= duration * 0.5 }
+        .filter { duration <= 0 || (it.start >= duration * 0.5 && it.start < duration) }
         .minOfOrNull { it.start }
 
     /** Ein Kapitel, wie es die Datei mitbringt. */
