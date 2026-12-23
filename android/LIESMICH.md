@@ -71,10 +71,22 @@ Sie liegen danach unter `app/build/outputs/apk/<mobile|tv>/release/`.
 
 Android installiert eine neue Version nur dann über die alte, wenn beide mit **demselben Schlüssel** signiert sind. Geht er verloren, muss man die App vor dem nächsten Update deinstallieren und neu einrichten. Der Schlüssel gehört deshalb gesichert, aber nie ins Repo.
 
+### Releases über GitHub
+
+Der Ablauf „Release“ baut und signiert beide APKs und hängt sie an das Release. Dafür braucht er einmalig den Schlüssel als GitHub Secret. Auf dem Mac, im Ordner des Repos:
+
+```bash
+scripts/android-schluessel.sh
+```
+
+Das Skript erzeugt den Schlüssel, sichert ihn in `~/Documents/Frames-Signierschluessel` und hinterlegt `FRAMES_KEYSTORE_BASE64` und `FRAMES_KEYSTORE_PASSWORD` bei GitHub. Den Ordner danach sichern, zum Beispiel im Passwortmanager. Ein zweiter Aufruf verwendet den vorhandenen Schlüssel weiter.
+
+### Selbst signieren
+
 Der Bau liest die Angaben aus `android/signierung.properties` (steht in `.gitignore`) oder aus gleichnamigen Umgebungsvariablen:
 
 ```properties
-FRAMES_KEYSTORE=/pfad/zum/frames.jks
+FRAMES_KEYSTORE=/pfad/zum/frames.p12
 FRAMES_KEYSTORE_PASSWORD=…
 FRAMES_KEY_ALIAS=frames
 FRAMES_KEY_PASSWORD=…

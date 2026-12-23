@@ -3,6 +3,8 @@ name: Release
 # Baut die Mac-App und legt sie als Release auf GitHub ab.
 # Dazu kommen unsignierte IPA-Dateien für iPhone/iPad und Apple TV. Die signiert ein Sideload-Werkzeug
 # (Sideloadly, AltStore) mit der eigenen, auch kostenlosen Apple-ID.
+# Für Android und Fire TV entstehen fertig signierte APKs. Der Schlüssel liegt als GitHub Secret vor,
+# einmalig eingerichtet mit scripts/android-schluessel.sh.
 on:
   workflow_dispatch:
     inputs:
@@ -68,7 +70,9 @@ jobs:
 
           Apple TV: `Frames-tvOS-${{ inputs.version }}-unsigniert.ipa`, verlässlich nur vom Mac aus (Sideloadly oder Xcode).
 
-          Schritt für Schritt: https://github.com/dconair/Frames/blob/main/docs/auf-geraet-installieren.md
+          Android-Handy: `Frames-Android-${{ inputs.version }}.apk` öffnen und installieren. Fire TV: `Frames-FireTV-${{ inputs.version }}.apk`, zum Beispiel mit der App „Downloader“. Anleitung: https://github.com/dconair/Frames/blob/main/android/LIESMICH.md
+
+          Schritt für Schritt für Apple-Geräte: https://github.com/dconair/Frames/blob/main/docs/auf-geraet-installieren.md
           TEXT
           gh release create "v${{ inputs.version }}" "Frames-${{ inputs.version }}.dmg" \
             --target "${{ github.sha }}" \
@@ -117,3 +121,66 @@ jobs:
           zip -qry "$NAME" Payload
           ls -la "$NAME"
           gh release upload "v${{ inputs.version }}" "$NAME" --clobber
+
+  android:
+    name: APKs für Android und Fire TV
+    needs: mac
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      # Zuerst, damit ein fehlender Schlüssel nicht erst nach dem langen Bau auffällt.
+      - name: Signierschlüssel vorhanden?
+        working-directory: .
+        env:
+          KEYSTORE_BASE64: ${{ secrets.FRAMES_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.FRAMES_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "::error::Der Signierschlüssel fehlt. Einmalig scripts/android-schluessel.sh auf dem Mac ausführen, dann diesen Job neu starten."
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Android-Werkzeuge installieren
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          (yes || true) | "$SDKMANAGER" --licenses >/dev/null
+          "$SDKMANAGER" "platforms;android-37.2" "ndk;27.2.12479018" "cmake;3.22.1" >/dev/null
+      - name: Tondecoder bauen
+        env:
+          FRAMES_ABIS: armeabi-v7a arm64-v8a
+        run: decoder-ffmpeg/baue-ffmpeg.sh
+      # Tests und Bau laufen ohne Schlüssel. Erst der nächste Schritt bekommt ihn, und der führt nur apksigner aus.
+      - name: Testen und bauen
+        env:
+          VERSION: ${{ inputs.version }}
+        run: ./gradlew --no-daemon :core:test :app:assembleMobileRelease :app:assembleTvRelease "-PframesVersion=$VERSION"
+      - name: Signieren
+        env:
+          VERSION: ${{ inputs.version }}
+          KEYSTORE_BASE64: ${{ secrets.FRAMES_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.FRAMES_KEYSTORE_PASSWORD }}
+        run: |
+          APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/*/ | grep -v rc | sort -V | tail -1)apksigner"
+          KEYSTORE="$(mktemp)"
+          trap 'rm -f "$KEYSTORE"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$KEYSTORE"
+          mkdir -p ausgabe
+          for app in mobile:Android tv:FireTV; do
+            ziel="ausgabe/Frames-${app#*:}-$VERSION.apk"
+            "$APKSIGNER" sign --ks "$KEYSTORE" --ks-type PKCS12 --ks-key-alias frames --ks-pass env:KEYSTORE_PASSWORD \
+              --out "$ziel" "app/build/outputs/apk/${app%%:*}/release/app-${app%%:*}-release-unsigned.apk"
+            "$APKSIGNER" verify --print-certs "$ziel" | grep "SHA-256 digest" | head -1
+          done
+          ls -la ausgabe
+      - name: APKs anhängen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: gh release upload "v$VERSION" "ausgabe/Frames-Android-$VERSION.apk" "ausgabe/Frames-FireTV-$VERSION.apk" --clobber

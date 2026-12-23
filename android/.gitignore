@@ -7,4 +7,6 @@ decoder-ffmpeg/src/main/jniLibs/
 # Signierschlüssel gehören nie ins Repo
 *.jks
 *.keystore
+*.p12
 signierung.properties
+ausgabe/
