@@ -1072,34 +1072,20 @@ final class FramesUITests: XCTestCase {
         #if os(tvOS)
         XCUIRemote.shared.press(.select)
         #else
-        // Die Bedienung blendet sich von selbst aus: getippt wird auf die Stelle der Taste, nicht auf die Taste,
-        // damit ein Verschwinden zwischen Suchen und Tippen den Test nicht abbricht.
+        // Die Bedienung blendet sich von selbst aus. Deshalb wird nie nach der Stelle der Taste gefragt: verschwindet sie
+        // dabei, endet der Test mittendrin. Sie steht immer genau in der Mitte, dorthin wird getippt.
         let status = app.descendants(matching: .any)["player-status"]
         // Erst wenn der Film wirklich läuft: beim Laden steht dort ebenfalls „spielt=false“.
         for _ in 0..<20 where !status.label.contains("spielt=true") {
             usleep(500_000)
         }
         for _ in 0..<8 where !status.label.contains("spielt=false") {
-            let pause = app.buttons["PAUSE"].firstMatch
-            if pause.exists, pause.isHittable {
-                // Blendet sich die Bedienung genau jetzt aus, scheitert das Lesen der Stelle. Das ist kein Fehler
-                // der App: dann gibt es eben einen Versuch mehr.
-                var frame = CGRect.zero
-                let options = XCTExpectedFailure.Options()
-                options.isStrict = false
-                XCTExpectFailure("Die Bedienung kann sich gerade ausblenden.", options: options) {
-                    frame = pause.frame
-                }
-                if frame.width > 0 {
-                    app.coordinate(withNormalizedOffset: .zero)
-                        .withOffset(CGVector(dx: frame.midX, dy: frame.midY))
-                        .tap()
-                }
-            } else {
-                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)).tap()
-            }
+            // Ohne Bedienung holt der erste Tipp sie nur hervor, der nächste hält an.
+            let height = app.buttons["PAUSE"].firstMatch.exists ? 0.5 : 0.3
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: height)).tap()
             sleep(1)
         }
+        XCTAssertTrue(status.label.contains("spielt=false"), "Der Film ließ sich nicht anhalten: \(status.label)")
         print("FRAMES-UI Angehalten: \(status.label.contains("spielt=false"))")
         #endif
     }
