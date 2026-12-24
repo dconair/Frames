@@ -799,7 +799,7 @@ final class FramesUITests: XCTestCase {
     /// Beim Intro danach springt der Player wieder von selbst.
     func testSkipAnsehen() {
         let app = XCUIApplication()
-        app.launchArguments = ["-frames-gast", "-frames-folgen", "-frames-auto-skip"]
+        app.launchArguments = ["-frames-gast", "-frames-folgen", "-frames-auto-skip", "-frames-langer-rueckblick"]
         app.launchEnvironment = ["FRAMES_TEST_VIDEO": sampleMP4]
         app.launch()
 
@@ -820,9 +820,9 @@ final class FramesUITests: XCTestCase {
             usleep(400_000)
         }
         print("FRAMES-UI Ansehen Fokus: \(focusedLabel(in: app))")
-        // Solange der Fokus auf „Ansehen“ liegt, steht der Countdown.
+        // Solange der Fokus auf „Ansehen“ liegt, steht der Countdown, auch länger als die fünf Sekunden bis zum Sprung.
         let held = status.label
-        sleep(2)
+        sleep(6)
         print("FRAMES-UI Ansehen gehalten: \(held) → \(status.label)")
         XCTAssertTrue(status.label.contains("taste=recap"), "Der Player springt, obwohl „Ansehen“ gewählt ist: \(status.label)")
         XCTAssertFalse(status.label.contains("zaehler=-"), "Der Countdown ist weg, bevor gewählt wurde: \(status.label)")
@@ -843,7 +843,7 @@ final class FramesUITests: XCTestCase {
         snap("39-Skip-Intro-Verlauf")
         var jumped = false
         for _ in 0..<24 where !jumped {
-            jumped = time(in: status.label) >= 24
+            jumped = time(in: status.label) >= 35
             if !jumped { usleep(500_000) }
         }
         XCTAssertTrue(jumped, "Das Intro wurde nicht übersprungen: \(status.label)")
