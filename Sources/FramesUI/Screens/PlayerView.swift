@@ -243,6 +243,7 @@ private struct PlayerStage: View {
                 focus = .surface
             }
         }
+        .onChange(of: focus) { _, target in flow.holdsSkipCountdown = target == .segmentWatch }
         .onChange(of: flow.card) { old, card in
             if card != nil, old == nil, panel == nil {
                 focusSoon(.nextEpisode)

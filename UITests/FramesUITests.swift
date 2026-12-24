@@ -808,8 +808,10 @@ final class FramesUITests: XCTestCase {
         _ = wait(for: "bild=true", in: status, seconds: 60)
 
         XCTAssertTrue(wait(for: "taste=recap", in: status, seconds: 25), "Keine Taste für den Rückblick: \(status.label)")
+        #if !os(tvOS)
         sleep(1)
         snap("37-Skip-Verlauf")
+        #endif
         let watch = app.buttons["segment-watch"]
         XCTAssertTrue(watch.waitForExistence(timeout: 5), "Die Taste „Ansehen“ fehlt.")
         #if os(tvOS)
@@ -818,6 +820,12 @@ final class FramesUITests: XCTestCase {
             usleep(400_000)
         }
         print("FRAMES-UI Ansehen Fokus: \(focusedLabel(in: app))")
+        // Solange der Fokus auf „Ansehen“ liegt, steht der Countdown.
+        let held = status.label
+        sleep(2)
+        print("FRAMES-UI Ansehen gehalten: \(held) → \(status.label)")
+        XCTAssertTrue(status.label.contains("taste=recap"), "Der Player springt, obwohl „Ansehen“ gewählt ist: \(status.label)")
+        XCTAssertFalse(status.label.contains("zaehler=-"), "Der Countdown ist weg, bevor gewählt wurde: \(status.label)")
         XCUIRemote.shared.press(.select)
         #else
         watch.tap()

@@ -30,6 +30,9 @@ final class EpisodeFlow {
     private(set) var activeSkip: MediaSegment?
     /// Im Modus „Automatisch“: wie weit sich die Taste schon gefüllt hat (0 bis 1). `nil` ohne Countdown.
     private(set) var skipProgress: Double?
+    /// Auf dem Fernseher liegt der Fokus auf „Ansehen“. Solange steht der Countdown, sonst spränge der Player
+    /// in dem Moment weg, in dem man sich gerade dagegen entscheidet.
+    @ObservationIgnored var holdsSkipCountdown = false
     /// Sekunden bis zum automatischen Sprung.
     private(set) var skipRemaining: Int?
     /// Wie weit sich die Taste „Nächste Folge“ schon gefüllt hat.
@@ -173,7 +176,7 @@ final class EpisodeFlow {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
                 guard let self, !Task.isCancelled else { return }
-                guard self.isPlaying() else { continue }
+                guard self.isPlaying(), !self.holdsSkipCountdown else { continue }
                 remaining -= 1
                 if remaining <= 0 {
                     self.skip(segment, announce: true)
