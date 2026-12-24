@@ -474,6 +474,10 @@ final class FramesUITests: XCTestCase {
         print("FRAMES-UI X-Ray Musik gefunden=\(hasMusic)")
         XCTAssertTrue(hasMusic, "Im X-Ray fehlt der Soundtrack.")
         sleep(3)
+        #if os(iOS)
+        // Die Besetzung war gescrollt. Die Musik beginnt trotzdem oben.
+        XCTAssertTrue(music.isHittable, "Die Musik öffnet mitten in der Liste.")
+        #endif
         snap("33-XRay-Musik")
 
         #if os(tvOS)
@@ -723,6 +727,11 @@ final class FramesUITests: XCTestCase {
         XCTAssertTrue(counting, "Im Abspann erscheint keine Karte zur nächsten Folge.")
         sleep(2)
         snap("31-Folgen-Countdown")
+        #if os(iOS)
+        // „Nächste Folge“ steht in einer Zeile, auch auf dem schmalen iPhone.
+        let next = app.buttons["next-episode-play"]
+        if next.exists { XCTAssertGreaterThanOrEqual(visibleFrame(next).width, oneLineWidth("NÄCHSTE FOLGE  8"), "Die Taste „Nächste Folge“ bricht um.") }
+        #endif
         sleep(4)
         snap("32-Folgen-Countdown-später")
 
@@ -790,7 +799,7 @@ final class FramesUITests: XCTestCase {
     /// Beim Intro danach springt der Player wieder von selbst.
     func testSkipAnsehen() {
         let app = XCUIApplication()
-        app.launchArguments = ["-frames-gast", "-frames-folgen", "-frames-auto-skip"]
+        app.launchArguments = ["-frames-gast", "-frames-folgen", "-frames-auto-skip", "-frames-langer-rueckblick"]
         app.launchEnvironment = ["FRAMES_TEST_VIDEO": sampleMP4]
         app.launch()
 
@@ -799,8 +808,10 @@ final class FramesUITests: XCTestCase {
         _ = wait(for: "bild=true", in: status, seconds: 60)
 
         XCTAssertTrue(wait(for: "taste=recap", in: status, seconds: 25), "Keine Taste für den Rückblick: \(status.label)")
+        #if !os(tvOS)
         sleep(1)
         snap("37-Skip-Verlauf")
+        #endif
         let watch = app.buttons["segment-watch"]
         XCTAssertTrue(watch.waitForExistence(timeout: 5), "Die Taste „Ansehen“ fehlt.")
         #if os(tvOS)
@@ -809,6 +820,12 @@ final class FramesUITests: XCTestCase {
             usleep(400_000)
         }
         print("FRAMES-UI Ansehen Fokus: \(focusedLabel(in: app))")
+        // Solange der Fokus auf „Ansehen“ liegt, steht der Countdown, auch länger als die fünf Sekunden bis zum Sprung.
+        let held = status.label
+        sleep(6)
+        print("FRAMES-UI Ansehen gehalten: \(held) → \(status.label)")
+        XCTAssertTrue(status.label.contains("taste=recap"), "Der Player springt, obwohl „Ansehen“ gewählt ist: \(status.label)")
+        XCTAssertFalse(status.label.contains("zaehler=-"), "Der Countdown ist weg, bevor gewählt wurde: \(status.label)")
         XCUIRemote.shared.press(.select)
         #else
         watch.tap()
@@ -826,7 +843,7 @@ final class FramesUITests: XCTestCase {
         snap("39-Skip-Intro-Verlauf")
         var jumped = false
         for _ in 0..<24 where !jumped {
-            jumped = time(in: status.label) >= 24
+            jumped = time(in: status.label) >= 35
             if !jumped { usleep(500_000) }
         }
         XCTAssertTrue(jumped, "Das Intro wurde nicht übersprungen: \(status.label)")
@@ -981,39 +998,94 @@ final class FramesUITests: XCTestCase {
         }
     }
 
+    #if os(iOS)
+    /// Der sichtbare Teil einer Taste. Der gemeldete Rahmen schließt den Fokusring ein, der auch unsichtbar
+    /// 5,5 Punkte übersteht (4 Abstand und die halbe Linie).
+    private func visibleFrame(_ button: XCUIElement) -> CGRect {
+        button.frame.insetBy(dx: 5.5, dy: 5.5)
+    }
+
+    /// So breit ist eine Taste mindestens, deren Beschriftung in einer Zeile steht: Festbreitenschrift mit
+    /// 11 Punkt (6,6 je Zeichen) und zweimal 15 Rand. Bricht sie um, ist die Taste deutlich schmaler.
+    private func oneLineWidth(_ label: String) -> CGFloat {
+        (CGFloat(label.count) * 6.6 + 30) * 0.95
+    }
+
+    /// In der Pause liegen Hülle, Vorschau und Tasten nebeneinander, ohne sich zu verdecken, hochkant und quer.
+    /// Mit Folgen, Ton und Untertiteln sind dabei alle Tasten zu sehen, die der Player haben kann.
+    func testPlayerAnordnung() {
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-frames-gast", "-frames-disc-titel", "breakingbad", "-frames-disc", "sleeve", "-frames-spuren",
+        ]
+        app.launchEnvironment = ["FRAMES_TEST_VIDEO": sampleMP4]
+        XCUIDevice.shared.orientation = .portrait
+        defer { XCUIDevice.shared.orientation = .portrait }
+        app.launch()
+        let status = app.descendants(matching: .any)["player-status"]
+        XCTAssertTrue(status.waitForExistence(timeout: 30), "Der Player ist nicht erschienen.")
+        _ = wait(for: "bild=true", in: status, seconds: 60)
+        sleep(4)
+        pausePlayer(in: app)
+        let sleeve = app.descendants(matching: .any)["pause-disc"].firstMatch
+        XCTAssertTrue(sleeve.waitForExistence(timeout: 15), "Die Hülle fehlt.")
+
+        for (name, orientation) in [("hochkant", UIDeviceOrientation.portrait), ("quer", .landscapeLeft)] {
+            XCUIDevice.shared.orientation = orientation
+            sleep(4)
+            snap("74-Anordnung-\(name)")
+            let play = app.buttons.matching(NSPredicate(format: "label CONTAINS 'WEITER'")).firstMatch
+            let back = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '«'")).firstMatch
+            let forward = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '10 S'")).firstMatch
+            guard play.exists, back.exists, forward.exists else {
+                XCTFail("In der Pause fehlen die Tasten in der Mitte (\(name)).")
+                continue
+            }
+            // Die Tasten bleiben in der Mitte, statt bei der Pause nach oben zu springen.
+            XCTAssertEqual(play.frame.midX, app.frame.midX, accuracy: 3, name)
+            XCTAssertEqual(play.frame.midY, app.frame.midY, accuracy: 3, name)
+            let teaser = app.descendants(matching: .any)["xray-teaser"].firstMatch
+            for button in [play, back, forward] {
+                let area = visibleFrame(button)
+                XCTAssertFalse(sleeve.frame.intersects(area), "Die Hülle verdeckt „\(button.label)“ (\(name)).")
+                if teaser.exists {
+                    XCTAssertFalse(teaser.frame.intersects(area), "Die Vorschau verdeckt „\(button.label)“ (\(name)).")
+                }
+            }
+            for label in ["FOLGEN", "NÄCHSTE FOLGE  »", "X-RAY", "TON", "UNTERTITEL"] {
+                let button = app.buttons[label].firstMatch
+                guard button.waitForExistence(timeout: 10) else {
+                    XCTFail("„\(label)“ fehlt (\(name)).")
+                    continue
+                }
+                let area = visibleFrame(button)
+                XCTAssertGreaterThanOrEqual(area.width, oneLineWidth(label), "„\(label)“ bricht um (\(name)).")
+                XCTAssertTrue(app.frame.contains(area), "„\(label)“ ragt aus dem Bild (\(name)).")
+            }
+            print("FRAMES-UI Anordnung \(name) gemessen: Hülle \(sleeve.frame), Weiter \(play.frame), Vorschau \(teaser.exists ? teaser.frame : .zero)")
+        }
+    }
+    #endif
+
     /// Hält das Testvideo an: auf dem Fernseher mit „Auswählen“, auf dem iPhone über die Taste in der Mitte.
     private func pausePlayer(in app: XCUIApplication) {
         #if os(tvOS)
         XCUIRemote.shared.press(.select)
         #else
-        // Die Bedienung blendet sich von selbst aus: getippt wird auf die Stelle der Taste, nicht auf die Taste,
-        // damit ein Verschwinden zwischen Suchen und Tippen den Test nicht abbricht.
+        // Die Bedienung blendet sich von selbst aus. Deshalb wird nie nach der Stelle der Taste gefragt: verschwindet sie
+        // dabei, endet der Test mittendrin. Sie steht immer genau in der Mitte, dorthin wird getippt.
         let status = app.descendants(matching: .any)["player-status"]
         // Erst wenn der Film wirklich läuft: beim Laden steht dort ebenfalls „spielt=false“.
         for _ in 0..<20 where !status.label.contains("spielt=true") {
             usleep(500_000)
         }
         for _ in 0..<8 where !status.label.contains("spielt=false") {
-            let pause = app.buttons["PAUSE"].firstMatch
-            if pause.exists, pause.isHittable {
-                // Blendet sich die Bedienung genau jetzt aus, scheitert das Lesen der Stelle. Das ist kein Fehler
-                // der App: dann gibt es eben einen Versuch mehr.
-                var frame = CGRect.zero
-                let options = XCTExpectedFailure.Options()
-                options.isStrict = false
-                XCTExpectFailure("Die Bedienung kann sich gerade ausblenden.", options: options) {
-                    frame = pause.frame
-                }
-                if frame.width > 0 {
-                    app.coordinate(withNormalizedOffset: .zero)
-                        .withOffset(CGVector(dx: frame.midX, dy: frame.midY))
-                        .tap()
-                }
-            } else {
-                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)).tap()
-            }
+            // Ohne Bedienung holt der erste Tipp sie nur hervor, der nächste hält an.
+            let height = app.buttons["PAUSE"].firstMatch.exists ? 0.5 : 0.3
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: height)).tap()
             sleep(1)
         }
+        XCTAssertTrue(status.label.contains("spielt=false"), "Der Film ließ sich nicht anhalten: \(status.label)")
         print("FRAMES-UI Angehalten: \(status.label.contains("spielt=false"))")
         #endif
     }
@@ -1243,9 +1315,18 @@ final class FramesUITests: XCTestCase {
     }
 
     private func texts(in app: XCUIApplication) -> [String] {
-        let labels = app.staticTexts.allElementsBoundByIndex.prefix(40).map(\.label)
-        let buttons = app.buttons.allElementsBoundByIndex.prefix(40).map(\.label)
-        return (labels + buttons).filter { !$0.isEmpty && !sections.contains($0) }
+        // Alles in einem Zug lesen: die Bühne auf Home wechselt von selbst, einzeln gelesene Texte wären dann schon weg.
+        guard let root = try? app.snapshot() else { return [] }
+        var labels = [String]()
+        var buttons = [String]()
+        var open: [any XCUIElementSnapshot] = [root]
+        while !open.isEmpty {
+            let element = open.removeFirst()
+            if element.elementType == .staticText { labels.append(element.label) }
+            if element.elementType == .button { buttons.append(element.label) }
+            open.insert(contentsOf: element.children, at: 0)
+        }
+        return (labels.prefix(40) + buttons.prefix(40)).filter { !$0.isEmpty && !sections.contains($0) }
     }
 
     private func note(_ title: String, _ lines: [String]) {

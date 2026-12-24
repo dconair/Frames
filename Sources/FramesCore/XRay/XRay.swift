@@ -68,7 +68,7 @@ public struct XRayPerson: Sendable, Hashable, Identifiable {
 }
 
 /// Ein Stück aus einem Soundtrack.
-public struct XRayTrack: Sendable, Hashable, Identifiable {
+public struct XRayTrack: Codable, Sendable, Hashable, Identifiable {
     public var id: String
     public var title: String
     public var artist: String
@@ -88,7 +88,7 @@ public struct XRayTrack: Sendable, Hashable, Identifiable {
 }
 
 /// Ein Soundtrack-Album, etwa „Music From the Original Series“ oder die Filmmusik.
-public struct XRaySoundtrack: Sendable, Hashable, Identifiable {
+public struct XRaySoundtrack: Codable, Sendable, Hashable, Identifiable {
     public var id: String
     public var title: String
     public var year: Int?

@@ -215,7 +215,7 @@ private struct SetupField: View {
     var body: some View {
         TextField(placeholder, text: $text)
             .font(.signalMono(18))
-            .foregroundStyle(Signal.Palette.text)
+            .signalFieldText()
             .autocorrectionDisabled()
             .submitLabel(.done)
             .onSubmit(onSubmit)
@@ -615,7 +615,7 @@ private struct JellyfinStep: View {
                 SetupField(placeholder: "Benutzername", text: $username, identifier: "jellyfin-benutzer") {}
                 SecureField("Passwort", text: $password)
                     .font(.signalMono(18))
-                    .foregroundStyle(Signal.Palette.text)
+                    .signalFieldText()
                     .onSubmit { signInWithPassword() }
                     #if os(macOS)
                     .textFieldStyle(.plain)
@@ -797,10 +797,12 @@ private struct AddonsStep: View {
                         .font(.signalMono(17, .bold))
                         .tracking(1.2)
                         .foregroundStyle(Signal.Palette.text)
+                        .fixedSize()
                     Rectangle().fill(Signal.Palette.line).frame(height: 1)
                     Text("\(streaming.count) MIT STREAMS · \(model.addons.count) GESAMT")
                         .font(.signalMono(15))
                         .foregroundStyle(streaming.isEmpty ? Signal.Palette.danger : Signal.Palette.textMuted)
+                        .fixedSize()
                         .accessibilityIdentifier("addons-stand")
                 }
                 if model.addons.isEmpty {

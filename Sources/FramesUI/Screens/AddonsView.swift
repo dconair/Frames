@@ -104,7 +104,7 @@ struct AddonsView: View {
     private var addressField: some View {
         TextField("https://…/manifest.json", text: $address)
             .font(.signalMono(18))
-            .foregroundStyle(Signal.Palette.text)
+            .signalFieldText()
             .autocorrectionDisabled()
             .submitLabel(.done)
             .onSubmit(submit)
@@ -156,6 +156,9 @@ struct AddonsView: View {
 
 struct AddonRow: View {
     let addon: InstalledAddon
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var widthClass
+    #endif
 
     /// Berechnet, damit die Farben dem gewählten Farbthema folgen.
     private static var tints: [Color] {
@@ -199,42 +202,83 @@ struct AddonRow: View {
     }
 
     var body: some View {
-        HStack(spacing: Signal.pt(20)) {
-            Text(initials)
-                .font(.signalMono(20, .bold))
-                .foregroundStyle(Signal.Palette.background)
-                .frame(width: max(36, Signal.pt(52)), height: max(36, Signal.pt(52)))
-                .background(tint, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        content
+            .padding(.horizontal, Signal.pt(24))
+            .frame(maxWidth: .infinity, minHeight: max(56, Signal.pt(92)), alignment: .leading)
+            .signalPanel()
+    }
 
-            VStack(alignment: .leading, spacing: Signal.pt(4)) {
-                Text(addon.manifest.name)
-                    .font(.signal(26, .semibold))
-                    .foregroundStyle(Signal.Palette.text)
-                    .lineLimit(1)
-                Text("v\(addon.manifest.version)\(addon.isOfficial ? " · OFFIZIELL" : "")")
-                    .font(.signalMono(15))
-                    .foregroundStyle(Signal.Palette.textMuted)
-            }
-            Spacer(minLength: Signal.pt(12))
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: Signal.pt(8)) {
-                    ForEach(addon.capabilities.filter { $0 != "addon_catalog" }, id: \.self) { capability in
-                        SignalBadge(label(for: capability))
+    /// Auf dem schmalen iPhone stehen Fähigkeiten und Zustand unter dem Namen. In einer Zeile bliebe für ihn nichts übrig.
+    @ViewBuilder
+    private var content: some View {
+        if isNarrow {
+            HStack(alignment: .top, spacing: Signal.pt(20)) {
+                icon
+                VStack(alignment: .leading, spacing: 8) {
+                    names
+                    SignalFlow(spacing: 6) {
+                        badges
+                        state
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 3)
                     }
                 }
-                EmptyView()
             }
-            HStack(spacing: Signal.pt(8)) {
-                Circle().fill(status.1).frame(width: 8, height: 8)
-                Text(status.0)
-                    .font(.signalMono(15))
-                    .foregroundStyle(status.1)
-                    .fixedSize()
+            .padding(.vertical, 12)
+        } else {
+            HStack(spacing: Signal.pt(20)) {
+                icon
+                names
+                Spacer(minLength: Signal.pt(12))
+                HStack(spacing: Signal.pt(8)) { badges }
+                state
             }
         }
-        .padding(.horizontal, Signal.pt(24))
-        .frame(maxWidth: .infinity, minHeight: max(56, Signal.pt(92)), alignment: .leading)
-        .signalPanel()
+    }
+
+    private var isNarrow: Bool {
+        #if os(iOS)
+        widthClass == .compact
+        #else
+        false
+        #endif
+    }
+
+    private var icon: some View {
+        Text(initials)
+            .font(.signalMono(20, .bold))
+            .foregroundStyle(Signal.Palette.background)
+            .frame(width: max(36, Signal.pt(52)), height: max(36, Signal.pt(52)))
+            .background(tint, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+    }
+
+    private var names: some View {
+        VStack(alignment: .leading, spacing: Signal.pt(4)) {
+            Text(addon.manifest.name)
+                .font(.signal(26, .semibold))
+                .foregroundStyle(Signal.Palette.text)
+                .lineLimit(isNarrow ? 2 : 1)
+            Text("v\(addon.manifest.version)\(addon.isOfficial ? " · OFFIZIELL" : "")")
+                .font(.signalMono(15))
+                .foregroundStyle(Signal.Palette.textMuted)
+                .lineLimit(1)
+        }
+    }
+
+    private var badges: some View {
+        ForEach(addon.capabilities.filter { $0 != "addon_catalog" }, id: \.self) { capability in
+            SignalBadge(label(for: capability))
+        }
+    }
+
+    private var state: some View {
+        HStack(spacing: Signal.pt(8)) {
+            Circle().fill(status.1).frame(width: 8, height: 8)
+            Text(status.0)
+                .font(.signalMono(15))
+                .foregroundStyle(status.1)
+                .fixedSize()
+        }
     }
 }
 #endif

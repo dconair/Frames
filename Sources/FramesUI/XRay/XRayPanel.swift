@@ -40,6 +40,8 @@ struct XRayPanel: View {
                     }
                     .padding(Signal.pt(10))
                 }
+                // Je Reiter eine eigene Liste, sonst öffnet die Musik dort, wo die Besetzung gerade stand.
+                .id(tab)
                 .scrollIndicators(.hidden)
                 Button("SCHLIESSEN", action: onClose)
                     .buttonStyle(SignalButtonStyle())
@@ -96,8 +98,12 @@ struct XRayPanel: View {
             SignalNotice("Sucht Soundtrack", isLoading: true)
         } else if model.musicFailed {
             VStack(spacing: Signal.pt(12)) {
-                SignalNotice("MusicBrainz antwortet gerade nicht", detail: "Der Dienst lässt nur wenige Anfragen zu.")
-                Button("ERNEUT VERSUCHEN") { Task { await model.reloadMusic() } }
+                SignalNotice(
+                    "MusicBrainz antwortet gerade nicht",
+                    detail: "Der Dienst lässt nur wenige Anfragen zu. Frames versucht es von selbst weiter."
+                )
+                // Die Taste bleibt beim Suchen stehen, sonst springt der Fokus auf dem Fernseher zurück auf „Besetzung“.
+                Button(model.isRetryingMusic ? "WIRD GESUCHT" : "ERNEUT VERSUCHEN") { Task { await model.reloadMusic() } }
                     .buttonStyle(SignalButtonStyle())
             }
         } else if model.soundtracks.isEmpty {
@@ -190,7 +196,9 @@ struct XRayPanel: View {
         }
         .padding(Signal.pt(36))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Signal.Palette.sidebar.opacity(0.97))
+        .background(Signal.Palette.sidebar)
+        // Die Linie am linken Rand läuft durch.
+        .padding(.leading, 3)
         #if os(tvOS)
         .onExitCommand { qrTrack = nil }
         #endif
@@ -368,9 +376,47 @@ private struct XRayFocusWrapper<Content: View>: View {
 /// Kleine Leiste über der Zeitleiste, solange pausiert ist: die ersten Gesichter und wie viel Musik es gibt.
 struct XRayTeaser: View {
     let model: XRayModel
+    /// Begrenzte Breite: dann nur Gesichter ohne Namen, damit die Vorschau die Tasten in der Mitte frei lässt.
+    var maxWidth: CGFloat?
 
     var body: some View {
         if model.castPhase == .loaded, !model.cast.isEmpty {
+            if let maxWidth { compact(maxWidth) } else { full }
+        }
+    }
+
+    private func compact(_ width: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ViewThatFits(in: .horizontal) {
+                SignalEyebrow(teaserTitle).lineLimit(1)
+                SignalEyebrow("X-Ray // \(model.cast.count) Personen").lineLimit(1)
+                SignalEyebrow("X-Ray").lineLimit(1)
+            }
+            ViewThatFits(in: .horizontal) {
+                portraits(4)
+                portraits(3)
+                portraits(2)
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 10)
+        .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .frame(maxWidth: width, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("xray-teaser")
+    }
+
+    private func portraits(_ count: Int) -> some View {
+        HStack(spacing: 8) {
+            ForEach(model.cast.prefix(count)) { person in
+                Portrait(url: person.photo, name: person.name, size: 40)
+            }
+        }
+    }
+
+    private var full: some View {
             VStack(alignment: .leading, spacing: Signal.pt(12)) {
                 SignalEyebrow(teaserTitle)
                 // Auf dem iPhone im Hochformat passen weniger Gesichter nebeneinander.
@@ -384,7 +430,6 @@ struct XRayTeaser: View {
             .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             .allowsHitTesting(false)
             .accessibilityIdentifier("xray-teaser")
-        }
     }
 
     private func faces(_ count: Int) -> some View {
@@ -401,7 +446,8 @@ struct XRayTeaser: View {
                                 Text(character.uppercased())
                                     .font(.signalMono(12))
                                     .foregroundStyle(Signal.Palette.textMuted)
-                                    .lineLimit(1)
+                                    .lineLimit(2)
+                                    .multilineTextAlignment(.center)
                             }
                         }
                         .frame(width: max(64, Signal.pt(140)))

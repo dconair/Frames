@@ -87,7 +87,7 @@ struct LoginView: View {
     private func field<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         content()
             .font(.signal(26, .medium))
-            .foregroundStyle(Signal.Palette.text)
+            .signalFieldText()
             #if os(macOS)
             .textFieldStyle(.plain)
             #endif

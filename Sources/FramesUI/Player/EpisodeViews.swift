@@ -83,16 +83,16 @@ struct NextEpisodeCard: View {
     private func actions(_ state: EpisodeFlow.CardState) -> some View {
         switch state {
         case .counting(let remaining):
-            HStack(spacing: Signal.Control.spacing) {
-                Button(action: onPlay) {
-                    Text("▶  NÄCHSTE FOLGE  \(remaining)")
-                        .monospacedDigit()
-                }
-                .buttonStyle(CountdownButtonStyle(progress: flow.cardProgress))
-                .accessibilityIdentifier("next-episode-play")
-                Button("ABSPANN ANSEHEN", action: onDismiss)
-                    .buttonStyle(SignalButtonStyle())
+            #if os(iOS)
+            // Auf dem schmalen iPhone wird zuerst das Zeichen, dann das zweite Wort weggelassen, statt umzubrechen.
+            ViewThatFits(in: .horizontal) {
+                counting("▶  NÄCHSTE FOLGE", remaining, dismiss: "ABSPANN ANSEHEN")
+                counting("NÄCHSTE FOLGE", remaining, dismiss: "ABSPANN ANSEHEN")
+                counting("NÄCHSTE FOLGE", remaining, dismiss: "ABSPANN")
             }
+            #else
+            counting("▶  NÄCHSTE FOLGE", remaining, dismiss: "ABSPANN ANSEHEN")
+            #endif
         case .waiting:
             HStack(spacing: Signal.Control.spacing) {
                 Button("▶  NÄCHSTE FOLGE", action: onPlay)
@@ -117,6 +117,30 @@ struct NextEpisodeCard: View {
                 Button("SCHLIESSEN", action: onDismiss)
                     .buttonStyle(SignalButtonStyle())
             }
+        }
+    }
+
+    private func counting(_ title: String, _ remaining: Int, dismiss: String) -> some View {
+        HStack(spacing: Signal.Control.spacing) {
+            Button(action: onPlay) {
+                HStack(spacing: Signal.pt(16)) {
+                    Text(title)
+                    // Platz für zwei Ziffern, sonst rückt die Taste daneben beim Wechsel von 10 auf 9.
+                    ZStack(alignment: .trailing) {
+                        Text("10").hidden()
+                        Text("\(remaining)")
+                    }
+                    .monospacedDigit()
+                }
+                .lineLimit(1)
+                .fixedSize()
+            }
+            .buttonStyle(CountdownButtonStyle(progress: flow.cardProgress))
+            .accessibilityIdentifier("next-episode-play")
+            Button(action: onDismiss) {
+                Text(dismiss).lineLimit(1).fixedSize()
+            }
+            .buttonStyle(SignalButtonStyle())
         }
     }
 

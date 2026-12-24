@@ -157,6 +157,29 @@ public struct SignalPageHeader: View {
     }
 }
 
+extension View {
+    /// Schriftfarbe eines Eingabefelds. tvOS malt das gewählte Feld weiß, helle Schrift wäre darauf unsichtbar.
+    func signalFieldText() -> some View {
+        modifier(SignalFieldText())
+    }
+}
+
+private struct SignalFieldText: ViewModifier {
+    #if os(tvOS)
+    @FocusState private var focused: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .focused($focused)
+            .foregroundStyle(focused ? Color.black : Signal.Palette.text)
+    }
+    #else
+    func body(content: Content) -> some View {
+        content.foregroundStyle(Signal.Palette.text)
+    }
+    #endif
+}
+
 // MARK: Badges
 
 /// Technik-Badge. Die Farbe sagt, worum es geht: Limette Auflösung, Violett Bild, Türkis Ton.
@@ -216,6 +239,8 @@ struct SignalControlFace: View {
     /// Füllt die Taste von links nach rechts, etwa beim Countdown. `nil` heißt ohne Countdown.
     var progress: Double?
     var minWidth: CGFloat?
+    /// Steht direkt über einem Film: dunkler Grund, damit die Schrift auch auf hellen Bildern lesbar bleibt.
+    var onPicture = false
     /// Gewählte Segmente teilen sich eine Füllung, die beim Wechsel hinübergleitet.
     var selection: Namespace.ID?
 
@@ -291,8 +316,10 @@ struct SignalControlFace: View {
                 .matchedGeometryEffect(id: "auswahl", in: selection)
         } else if lit {
             shape.fill(Signal.Palette.limeFill)
-        } else if look == .kapsel {
+        } else if look == .kapsel, !onPicture {
             shape.fill(Signal.Palette.text.opacity(active ? 0.16 : 0.07))
+        } else if onPicture, !active {
+            shape.fill(Color.black.opacity(0.6))
         } else {
             shape.fill(active ? Signal.Palette.panelActive : Color.clear)
         }
@@ -320,13 +347,16 @@ public struct SignalButtonStyle: ButtonStyle {
     }
 
     private let kind: Kind
+    private let onPicture: Bool
 
-    public init(_ kind: Kind = .secondary) {
+    /// - Parameter onPicture: Die Taste steht direkt über einem Film und bekommt einen dunklen Grund.
+    public init(_ kind: Kind = .secondary, onPicture: Bool = false) {
         self.kind = kind
+        self.onPicture = onPicture
     }
 
     public func makeBody(configuration: Configuration) -> some View {
-        SignalControlFace(configuration: configuration, isFilled: kind == .primary)
+        SignalControlFace(configuration: configuration, isFilled: kind == .primary, onPicture: onPicture)
     }
 }
 
@@ -419,15 +449,21 @@ extension View {
 public struct SignalSegments<Value: Hashable>: View {
     private let options: [(Value, String)]
     @Binding private var selection: Value
+    private let wraps: Bool
     @Namespace private var namespace
 
-    public init(_ options: [(Value, String)], selection: Binding<Value>) {
+    /// - Parameter wraps: Bricht in die nächste Zeile um, wenn die Breite nicht reicht.
+    public init(_ options: [(Value, String)], selection: Binding<Value>, wraps: Bool = false) {
         self.options = options
         self._selection = selection
+        self.wraps = wraps
     }
 
     public var body: some View {
-        HStack(spacing: Signal.pt(8)) {
+        let layout = wraps
+            ? AnyLayout(SignalFlow(spacing: Signal.pt(8)))
+            : AnyLayout(HStackLayout(spacing: Signal.pt(8)))
+        layout {
             ForEach(Array(options.enumerated()), id: \.offset) { _, option in
                 Button {
                     withAnimation(Signal.Motion.select) { selection = option.0 }

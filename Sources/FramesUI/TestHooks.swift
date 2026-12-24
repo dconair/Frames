@@ -81,9 +81,11 @@ enum TestHooks {
     /// Zeitmarken passend zum etwa 52 Sekunden langen Testfilm.
     static var sampleSegments: MediaSegments? {
         guard playsEpisodes else { return nil }
+        // Mit langem Rückblick bleibt Zeit, mit der Fernbedienung zu „Ansehen“ zu gehen, auch im langsamen Simulator.
+        let long = process.arguments.contains("-frames-langer-rueckblick")
         return MediaSegments([
-            MediaSegment(kind: .recap, start: 1, end: 10, source: .test),
-            MediaSegment(kind: .intro, start: 14, end: 24, source: .test),
+            MediaSegment(kind: .recap, start: 1, end: long ? 22 : 10, source: .test),
+            MediaSegment(kind: .intro, start: long ? 25 : 14, end: long ? 35 : 24, source: .test),
             MediaSegment(kind: .credits, start: 36, end: nil, source: .test),
         ])
     }
@@ -121,7 +123,11 @@ enum TestHooks {
             )
         }
     }
+
+    /// „Ton“ und „Untertitel“ auch ohne passende Spuren zeigen, damit alle Tasten unten im Player zu sehen sind.
+    static var showsTrackButtons: Bool { process.arguments.contains("-frames-spuren") }
     #else
+    static let showsTrackButtons = false
     static let setupDemo = false
     static var transport: any HTTPTransport { URLSessionTransport() }
     static let demoEmail = ""

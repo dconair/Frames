@@ -134,11 +134,20 @@ public struct SpotifyClient: Sendable {
 
     // MARK: Songs
 
-    /// Der beste Treffer für Titel und Künstler, oder nil.
+    /// Der beste Treffer für Titel und Künstler, oder nil. Lieber kein Treffer als ein falscher Song in der Playlist.
     public func findTrack(title: String, artist: String, token: SpotifyToken) async throws -> SpotifyTrack? {
+        // Erst genau nach Titel und Künstler. Spotify schreibt manche Namen anders als MusicBrainz,
+        // deshalb danach noch einmal frei, dann muss aber auch der Künstler passen.
+        let strict = try await search(Self.searchQuery(title: title, artist: artist), token: token)
+        if let found = Self.bestMatch(in: strict, title: title, artist: artist, needsArtist: false) { return found }
+        let loose = try await search("\(Self.cleanTitle(title)) \(artist)".trimmingCharacters(in: .whitespaces), token: token)
+        return Self.bestMatch(in: loose, title: title, artist: artist, needsArtist: !artist.isEmpty)
+    }
+
+    private func search(_ query: String, token: SpotifyToken) async throws -> [SearchResponse.Item] {
         var components = URLComponents(string: "https://api.spotify.com/v1/search")!
         components.queryItems = [
-            URLQueryItem(name: "q", value: Self.searchQuery(title: title, artist: artist)),
+            URLQueryItem(name: "q", value: query),
             URLQueryItem(name: "type", value: "track"),
             URLQueryItem(name: "limit", value: "5"),
         ]
@@ -146,10 +155,27 @@ public struct SpotifyClient: Sendable {
         request.setValue("Bearer \(token.accessToken)", forHTTPHeaderField: "Authorization")
         let response = try await transport.send(request)
         try Self.check(response)
-        let result = try decodeJSON(SearchResponse.self, from: response.data)
-        let items = result.tracks?.items ?? []
-        let wanted = normalizedName(Self.cleanTitle(title))
-        let best = items.first { normalizedName($0.name).hasPrefix(wanted) } ?? items.first
+        return try decodeJSON(SearchResponse.self, from: response.data).tracks?.items ?? []
+    }
+
+    /// Der Titel muss stimmen. Gleicht auch der Künstler, geht dieser Treffer vor, danach zählt die Reihenfolge von Spotify.
+    private static func bestMatch(
+        in items: [SearchResponse.Item], title: String, artist: String, needsArtist: Bool
+    ) -> SpotifyTrack? {
+        let wanted = normalizedName(cleanTitle(title))
+        guard !wanted.isEmpty else { return nil }
+        let wantedArtist = " \(normalizedName(artist)) "
+        func sameArtist(_ item: SearchResponse.Item) -> Bool {
+            item.artists.contains {
+                let name = " \(normalizedName($0.name)) "
+                return name.count > 2 && (wantedArtist.contains(name) || (wantedArtist.count > 2 && name.contains(wantedArtist)))
+            }
+        }
+        let sameTitle = items.filter {
+            let name = normalizedName($0.name)
+            return name == wanted || name.hasPrefix(wanted + " ")
+        }
+        let best = sameTitle.first(where: sameArtist) ?? (needsArtist ? nil : sameTitle.first)
         return best.map {
             SpotifyTrack(
                 uri: $0.uri, name: $0.name, artist: $0.artists.map(\.name).joined(separator: ", "),
