@@ -730,7 +730,7 @@ final class FramesUITests: XCTestCase {
         #if os(iOS)
         // „Nächste Folge“ steht in einer Zeile, auch auf dem schmalen iPhone.
         let next = app.buttons["next-episode-play"]
-        if next.exists { XCTAssertLessThanOrEqual(next.frame.height, 50, "Die Taste „Nächste Folge“ bricht um.") }
+        if next.exists { XCTAssertGreaterThanOrEqual(visibleFrame(next).width, oneLineWidth("NÄCHSTE FOLGE  8"), "Die Taste „Nächste Folge“ bricht um.") }
         #endif
         sleep(4)
         snap("32-Folgen-Countdown-später")
@@ -991,6 +991,18 @@ final class FramesUITests: XCTestCase {
     }
 
     #if os(iOS)
+    /// Der sichtbare Teil einer Taste. Der gemeldete Rahmen schließt den Fokusring ein, der auch unsichtbar
+    /// 5,5 Punkte übersteht (4 Abstand und die halbe Linie).
+    private func visibleFrame(_ button: XCUIElement) -> CGRect {
+        button.frame.insetBy(dx: 5.5, dy: 5.5)
+    }
+
+    /// So breit ist eine Taste mindestens, deren Beschriftung in einer Zeile steht: Festbreitenschrift mit
+    /// 11 Punkt (6,6 je Zeichen) und zweimal 15 Rand. Bricht sie um, ist die Taste deutlich schmaler.
+    private func oneLineWidth(_ label: String) -> CGFloat {
+        (CGFloat(label.count) * 6.6 + 30) * 0.95
+    }
+
     /// In der Pause liegen Hülle, Vorschau und Tasten nebeneinander, ohne sich zu verdecken, hochkant und quer.
     /// Mit Folgen, Ton und Untertiteln sind dabei alle Tasten zu sehen, die der Player haben kann.
     func testPlayerAnordnung() {
@@ -1026,9 +1038,10 @@ final class FramesUITests: XCTestCase {
             XCTAssertEqual(play.frame.midY, app.frame.midY, accuracy: 3, name)
             let teaser = app.descendants(matching: .any)["xray-teaser"].firstMatch
             for button in [play, back, forward] {
-                XCTAssertFalse(sleeve.frame.intersects(button.frame), "Die Hülle verdeckt „\(button.label)“ (\(name)).")
+                let area = visibleFrame(button)
+                XCTAssertFalse(sleeve.frame.intersects(area), "Die Hülle verdeckt „\(button.label)“ (\(name)).")
                 if teaser.exists {
-                    XCTAssertFalse(teaser.frame.intersects(button.frame), "Die Vorschau verdeckt „\(button.label)“ (\(name)).")
+                    XCTAssertFalse(teaser.frame.intersects(area), "Die Vorschau verdeckt „\(button.label)“ (\(name)).")
                 }
             }
             for label in ["FOLGEN", "NÄCHSTE FOLGE  »", "X-RAY", "TON", "UNTERTITEL"] {
@@ -1037,10 +1050,11 @@ final class FramesUITests: XCTestCase {
                     XCTFail("„\(label)“ fehlt (\(name)).")
                     continue
                 }
-                XCTAssertLessThanOrEqual(button.frame.height, 50, "„\(label)“ bricht um (\(name)).")
-                XCTAssertTrue(app.frame.contains(button.frame), "„\(label)“ ragt aus dem Bild (\(name)).")
+                let area = visibleFrame(button)
+                XCTAssertGreaterThanOrEqual(area.width, oneLineWidth(label), "„\(label)“ bricht um (\(name)).")
+                XCTAssertTrue(app.frame.contains(area), "„\(label)“ ragt aus dem Bild (\(name)).")
             }
-            print("FRAMES-UI Anordnung \(name): Hülle \(sleeve.frame), Weiter \(play.frame), Vorschau \(teaser.exists ? teaser.frame : .zero)")
+            print("FRAMES-UI Anordnung \(name) gemessen: Hülle \(sleeve.frame), Weiter \(play.frame), Vorschau \(teaser.exists ? teaser.frame : .zero)")
         }
     }
     #endif

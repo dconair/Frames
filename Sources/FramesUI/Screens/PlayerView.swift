@@ -706,7 +706,9 @@ private struct PlayerStage: View {
                     label: label, look: discLook, caseWidth: sleeveWidth, spinning: true,
                     period: model.settings.discSpeed.seconds, towardLeading: true, reach: 0.6
                 )
-                .accessibilityElement(children: .contain)
+                // Ein Element statt der vielen kleinen Aufdrucke. Sein Rahmen ist genau Hülle und Disc, ohne Schatten.
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Hülle und Disc: \(label.title)")
                 .accessibilityIdentifier("pause-disc")
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                 .padding(.horizontal, max(20, Signal.pt(80)))
