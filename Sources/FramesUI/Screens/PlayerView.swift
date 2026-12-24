@@ -707,10 +707,15 @@ private struct PlayerStage: View {
                     label: label, look: discLook, caseWidth: sleeveWidth, spinning: true,
                     period: model.settings.discSpeed.seconds, towardLeading: true, reach: 0.6
                 )
-                // Ein Element statt der vielen kleinen Aufdrucke. Sein Rahmen ist genau Hülle und Disc, ohne Schatten.
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Hülle und Disc: \(label.title)")
-                .accessibilityIdentifier("pause-disc")
+                // Ein Element statt der vielen kleinen Aufdrucke. Es liegt als leere Fläche darüber: Die Hülle selbst
+                // meldet auch Schatten und die Ecken der drehenden Disc mit und wäre viel größer als zu sehen.
+                .accessibilityHidden(true)
+                .overlay {
+                    Color.clear
+                        .accessibilityElement()
+                        .accessibilityLabel("Hülle und Disc: \(label.title)")
+                        .accessibilityIdentifier("pause-disc")
+                }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                 .padding(.horizontal, max(20, Signal.pt(80)))
                 .padding(.top, sleeveTop)
