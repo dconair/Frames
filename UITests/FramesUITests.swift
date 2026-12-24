@@ -1315,9 +1315,18 @@ final class FramesUITests: XCTestCase {
     }
 
     private func texts(in app: XCUIApplication) -> [String] {
-        let labels = app.staticTexts.allElementsBoundByIndex.prefix(40).map(\.label)
-        let buttons = app.buttons.allElementsBoundByIndex.prefix(40).map(\.label)
-        return (labels + buttons).filter { !$0.isEmpty && !sections.contains($0) }
+        // Alles in einem Zug lesen: die Bühne auf Home wechselt von selbst, einzeln gelesene Texte wären dann schon weg.
+        guard let root = try? app.snapshot() else { return [] }
+        var labels = [String]()
+        var buttons = [String]()
+        var open: [any XCUIElementSnapshot] = [root]
+        while !open.isEmpty {
+            let element = open.removeFirst()
+            if element.elementType == .staticText { labels.append(element.label) }
+            if element.elementType == .button { buttons.append(element.label) }
+            open.insert(contentsOf: element.children, at: 0)
+        }
+        return (labels.prefix(40) + buttons.prefix(40)).filter { !$0.isEmpty && !sections.contains($0) }
     }
 
     private func note(_ title: String, _ lines: [String]) {
