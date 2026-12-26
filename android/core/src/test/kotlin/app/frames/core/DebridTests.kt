@@ -89,6 +89,16 @@ class RealDebridTests {
     }
 
     @Test
+    fun troubleDuringRefreshKeepsTheConnection() {
+        fun account(status: Int) = RealDebridAccount(device("ALT", now.toEpochMilli()), ScriptedTransport { status to "{}" }, { now })
+        expect<RealDebridError.ServiceUnavailable> { account(502).user() }
+        expect<RealDebridError.ServiceUnavailable> { account(503).user() }
+        expect<RealDebridError.TooManyRequests> { account(429).user() }
+        expect<RealDebridError.BadToken> { account(400).user() }
+        expect<RealDebridError.BadToken> { account(401).user() }
+    }
+
+    @Test
     fun apiTokenErrorsBecomeReadableMessages() {
         val http = ScriptedTransport { 403 to """{"error":"permission_denied","error_code":9}""" }
         val error = expect<RealDebridError.NotPremium> { RealDebridAccount(RealDebridCredentials.apiToken("TOKEN"), http).user() }

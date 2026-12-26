@@ -112,7 +112,8 @@ sealed class RealDebridError(message: String) : Exception(message) {
                 401 -> BadToken()
                 403 -> NotPremium()
                 429 -> TooManyRequests()
-                503 -> ServiceUnavailable()
+                // Störungen beim Dienst sagen nichts über die Anmeldung aus.
+                in 500..599 -> ServiceUnavailable()
                 else -> Api(code, message ?: "Fehler $status")
             }
         }
@@ -160,7 +161,7 @@ class RealDebridAuth(private val http: HttpTransport, private val clientId: Stri
         return token(
             credentials.clientId ?: return credentials, credentials.clientSecret ?: return credentials,
             credentials.refreshToken ?: return credentials, now,
-        )
+        ).let { it.copy(refreshToken = it.refreshToken ?: credentials.refreshToken) }
     }
 
     private suspend fun token(id: String, secret: String, code: String, now: Instant): RealDebridCredentials {
@@ -255,11 +256,10 @@ class RealDebridAccount(
             auth.refresh(stale, now())
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (network: FramesError.Network) {
-            // Ohne Netz ist das Token nicht ungültig: die Verbindung darf dafür nicht verloren gehen.
-            throw network
-        } catch (_: Exception) {
-            throw RealDebridError.BadToken()
+        } catch (error: RealDebridError) {
+            // Ungültig ist die Anmeldung erst, wenn Real-Debrid sie ablehnt. Kein Netz, eine Störung oder zu viele
+            // Anfragen dürfen die Verbindung nicht kosten.
+            throw if (error is RealDebridError.ServiceUnavailable || error is RealDebridError.TooManyRequests) error else RealDebridError.BadToken()
         }
         store(currentCredentials)
     }

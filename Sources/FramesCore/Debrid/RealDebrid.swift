@@ -164,7 +164,8 @@ public enum RealDebridError: Error, Equatable, LocalizedError, Sendable {
         case 401: return .badToken
         case 403: return .notPremium
         case 429: return .tooManyRequests
-        case 503: return .serviceUnavailable
+        // Störungen beim Dienst sagen nichts über die Anmeldung aus.
+        case 500...: return .serviceUnavailable
         default: return .api(code: code, message: message ?? "Fehler \(status)")
         }
     }
@@ -218,7 +219,10 @@ public struct RealDebridAuth: Sendable {
     public func refresh(_ credentials: RealDebridCredentials, now: Date = Date()) async throws -> RealDebridCredentials {
         guard credentials.kind == .device, let id = credentials.clientID, let secret = credentials.clientSecret,
               let refresh = credentials.refreshToken else { return credentials }
-        return try await token(clientID: id, clientSecret: secret, code: refresh, now: now)
+        var renewed = try await token(clientID: id, clientSecret: secret, code: refresh, now: now)
+        // Kommt kein neues Refresh-Token mit, gilt das alte weiter. Ohne eines wäre nach einer Stunde Schluss.
+        if renewed.refreshToken == nil { renewed.refreshToken = refresh }
+        return renewed
     }
 
     private func token(clientID: String, clientSecret: String, code: String, now: Date) async throws -> RealDebridCredentials {
@@ -249,6 +253,7 @@ public actor RealDebridAccount {
     private let auth: RealDebridAuth
     private let store: Store
     private let now: @Sendable () -> Date
+    private var refreshing: Task<RealDebridCredentials, any Error>?
 
     public init(
         credentials: RealDebridCredentials, http: any HTTPTransport = URLSessionTransport(),
@@ -325,12 +330,13 @@ public actor RealDebridAccount {
     }
 
     private func send(_ method: String, _ path: String, form: [(String, String)]?, retried: Bool = false) async throws -> Data {
-        if credentials.needsRefresh(now: now()) { try await refresh() }
+        if credentials.needsRefresh(now: now()) { try await refresh(credentials) }
+        let used = credentials
         guard let url = URL(string: path, relativeTo: RealDebrid.restURL)?.absoluteURL else { throw FramesError.invalidURL(path) }
         var request = URLRequest(url: url)
         request.httpMethod = method
         request.timeoutInterval = 20
-        request.setValue("Bearer \(credentials.accessToken)", forHTTPHeaderField: "Authorization")
+        request.setValue("Bearer \(used.accessToken)", forHTTPHeaderField: "Authorization")
         if let form {
             request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
             request.httpBody = RealDebridHTTP.form(form)
@@ -339,19 +345,34 @@ public actor RealDebridAccount {
         if (200..<300).contains(response.status) { return response.data }
         let error = RealDebridHTTP.error(response)
         // Ein abgelaufenes Token einmal erneuern und die Anfrage wiederholen.
-        if error == .badToken, !retried, credentials.kind == .device, credentials.refreshToken != nil {
-            try await refresh()
+        if error == .badToken, !retried, used.kind == .device, used.refreshToken != nil {
+            try await refresh(used)
             return try await send(method, path, form: form, retried: true)
         }
         throw error
     }
 
-    private func refresh() async throws {
-        do {
-            credentials = try await auth.refresh(credentials, now: now())
-        } catch {
-            throw RealDebridError.badToken
+    /// Erneuert nur, wenn nicht schon eine andere Anfrage dasselbe getan hat: ein Refresh-Token gilt nur einmal.
+    ///
+    /// Ungültig ist die Anmeldung erst, wenn Real-Debrid sie ablehnt. Kein Netz, eine Störung oder zu viele Anfragen
+    /// dürfen die Verbindung nicht kosten, denn auf `badToken` hin löscht die App sie.
+    private func refresh(_ stale: RealDebridCredentials) async throws {
+        guard credentials == stale else { return }
+        if let refreshing {
+            credentials = try await refreshing.value
+            return
         }
+        let auth = auth, moment = now()
+        let task = Task {
+            do {
+                return try await auth.refresh(stale, now: moment)
+            } catch let error as RealDebridError where error != .serviceUnavailable && error != .tooManyRequests {
+                throw RealDebridError.badToken
+            }
+        }
+        refreshing = task
+        defer { refreshing = nil }
+        credentials = try await task.value
         store(credentials)
     }
 }

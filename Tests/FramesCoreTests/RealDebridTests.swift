@@ -127,6 +127,56 @@ final class RealDebridTests: XCTestCase {
         XCTAssertEqual(calls.value, 2)
     }
 
+    /// Nur eine Ablehnung von Real-Debrid beendet die Verbindung. Alles andere geht vorbei.
+    func testTroubleDuringRefreshKeepsTheConnection() async {
+        let old = RealDebridCredentials(kind: .device, accessToken: "ALT", refreshToken: "REF", clientID: "C", clientSecret: "S", expiresAt: .distantPast)
+        for (status, expected) in [(502, RealDebridError.serviceUnavailable), (503, .serviceUnavailable), (429, .tooManyRequests), (400, .badToken), (401, .badToken)] {
+            let stored = LockedBox(0)
+            let http = ScriptedTransport { _ in (status, "{}") }
+            do {
+                _ = try await RealDebridAccount(credentials: old, http: http, store: { _ in stored.value += 1 }).user()
+                XCTFail("Erwartet einen Fehler bei \(status)")
+            } catch {
+                XCTAssertEqual(error as? RealDebridError, expected, "Status \(status)")
+            }
+            XCTAssertEqual(stored.value, 0)
+        }
+    }
+
+    func testOfflineDuringRefreshIsNotABadToken() async {
+        struct Offline: HTTPTransport {
+            func send(_ request: URLRequest) async throws -> HTTPResponse { throw FramesError.network("offline") }
+        }
+        let old = RealDebridCredentials(kind: .device, accessToken: "ALT", refreshToken: "REF", clientID: "C", clientSecret: "S", expiresAt: .distantPast)
+        do {
+            _ = try await RealDebridAccount(credentials: old, http: Offline()).user()
+            XCTFail("Erwartet einen Fehler")
+        } catch {
+            XCTAssertEqual(error as? FramesError, .network("offline"))
+        }
+    }
+
+    func testParallelRequestsRefreshOnlyOnce() async throws {
+        let refreshes = LockedBox(0)
+        let stored = LockedBox<RealDebridCredentials?>(nil)
+        let http = ScriptedTransport { request in
+            if request.url!.path.hasSuffix("oauth/v2/token") {
+                refreshes.value += 1
+                // Ohne neues Refresh-Token in der Antwort gilt das alte weiter.
+                return (200, #"{"access_token":"NEU","expires_in":3600}"#)
+            }
+            return (200, #"{"username":"frames","type":"premium"}"#)
+        }
+        let old = RealDebridCredentials(kind: .device, accessToken: "ALT", refreshToken: "REF", clientID: "C", clientSecret: "S", expiresAt: .distantPast)
+        let account = RealDebridAccount(credentials: old, http: http, store: { stored.value = $0 })
+        try await withThrowingTaskGroup(of: RealDebridUser.self) { group in
+            for _ in 0..<8 { group.addTask { try await account.user() } }
+            for try await user in group { XCTAssertTrue(user.isPremium) }
+        }
+        XCTAssertEqual(refreshes.value, 1)
+        XCTAssertEqual(stored.value?.refreshToken, "REF")
+    }
+
     func testAPITokenErrorsBecomeReadableMessages() async {
         let http = ScriptedTransport { _ in (403, #"{"error":"permission_denied","error_code":9}"#) }
         let account = RealDebridAccount(credentials: .apiToken("TOKEN"), http: http)
