@@ -26,6 +26,17 @@ private final class ScriptedTransport: HTTPTransport, @unchecked Sendable {
     }
 }
 
+/// Ohne Netz, bis `online` gesetzt ist.
+private struct OfflineTransport: HTTPTransport {
+    let online: LockedBox<Bool>
+    let then: any HTTPTransport
+
+    func send(_ request: URLRequest) async throws -> HTTPResponse {
+        guard online.value else { throw FramesError.network("offline") }
+        return try await then.send(request)
+    }
+}
+
 private func body(_ request: URLRequest) -> String {
     request.httpBody.map { String(decoding: $0, as: UTF8.self) } ?? ""
 }
@@ -127,32 +138,85 @@ final class RealDebridTests: XCTestCase {
         XCTAssertEqual(calls.value, 2)
     }
 
-    /// Nur eine Ablehnung von Real-Debrid beendet die Verbindung. Alles andere geht vorbei.
-    func testTroubleDuringRefreshKeepsTheConnection() async {
-        let old = RealDebridCredentials(kind: .device, accessToken: "ALT", refreshToken: "REF", clientID: "C", clientSecret: "S", expiresAt: .distantPast)
-        for (status, expected) in [(502, RealDebridError.serviceUnavailable), (503, .serviceUnavailable), (429, .tooManyRequests), (400, .badToken), (401, .badToken)] {
-            let stored = LockedBox(0)
-            let http = ScriptedTransport { _ in (status, "{}") }
-            do {
-                _ = try await RealDebridAccount(credentials: old, http: http, store: { _ in stored.value += 1 }).user()
-                XCTFail("Erwartet einen Fehler bei \(status)")
-            } catch {
-                XCTAssertEqual(error as? RealDebridError, expected, "Status \(status)")
-            }
-            XCTAssertEqual(stored.value, 0)
+    /// Abgelaufen, muss also vor der ersten Anfrage erneuert werden.
+    private let expired = RealDebridCredentials(
+        kind: .device, accessToken: "ALT", refreshToken: "REF", clientID: "C", clientSecret: "S", expiresAt: .distantPast
+    )
+
+    /// Lehnt Real-Debrid das Refresh-Token ab, kommt `badToken`. Genau darauf löscht `refreshRealDebridUser` die Verbindung.
+    func testRejectionDuringRefreshEndsTheConnection() async {
+        let rejections = [
+            // So antwortet Real-Debrid auf unbekannte Zugangsdaten.
+            (400, #"{"error":"wrong_parameter","error_code":2}"#),
+            (401, #"{"error":"bad_token","error_code":8}"#),
+            (403, #"{"error":"permission_denied","error_code":9}"#),
+            (400, #"{"error":"invalid_grant"}"#),
+        ]
+        for (status, answer) in rejections {
+            let error = await refreshFailure(ScriptedTransport { _ in (status, answer) })
+            XCTAssertEqual(error as? RealDebridError, .badToken, "\(status) \(answer)")
         }
     }
 
-    func testOfflineDuringRefreshIsNotABadToken() async {
-        struct Offline: HTTPTransport {
-            func send(_ request: URLRequest) async throws -> HTTPResponse { throw FramesError.network("offline") }
+    /// Störungen gehen weiter, aber nie als `badToken`: die Verbindung bleibt gespeichert.
+    func testTroubleDuringRefreshKeepsTheConnection() async {
+        let troubles: [(Int, String, RealDebridError)] = [
+            (500, "{}", .serviceUnavailable),
+            (502, "<html>Bad Gateway</html>", .serviceUnavailable),
+            (503, #"{"error":"service_unavailable","error_code":25}"#, .serviceUnavailable),
+            (503, #"{"error":"bad_token","error_code":8}"#, .serviceUnavailable),
+            (504, "", .serviceUnavailable),
+            (429, "{}", .tooManyRequests),
+            (408, "", .api(code: nil, message: "Fehler 408")),
+            // Sperrseite eines Proxys oder WLAN-Portals, nicht von Real-Debrid.
+            (401, "<html>Anmelden</html>", .serviceUnavailable),
+            (403, "<html>Gesperrt</html>", .notPremium),
+        ]
+        for (status, answer, expected) in troubles {
+            let error = await refreshFailure(ScriptedTransport { _ in (status, answer) })
+            XCTAssertEqual(error as? RealDebridError, expected, "\(status) \(answer)")
         }
-        let old = RealDebridCredentials(kind: .device, accessToken: "ALT", refreshToken: "REF", clientID: "C", clientSecret: "S", expiresAt: .distantPast)
+    }
+
+    /// Offline oder Zeitüberschreitung: der Netzfehler kommt unverändert an, und sobald das Netz da ist, geht es weiter.
+    func testOfflineDuringRefreshKeepsTheConnection() async throws {
+        let online = LockedBox(false)
+        let http = OfflineTransport(online: online, then: ScriptedTransport { request in
+            request.url!.path.hasSuffix("oauth/v2/token")
+                ? (200, #"{"access_token":"NEU","expires_in":3600,"refresh_token":"REF2"}"#)
+                : (200, #"{"username":"frames","type":"premium"}"#)
+        })
+        let stored = LockedBox<RealDebridCredentials?>(nil)
+        let account = RealDebridAccount(credentials: expired, http: http, store: { stored.value = $0 })
         do {
-            _ = try await RealDebridAccount(credentials: old, http: Offline()).user()
+            _ = try await account.user()
             XCTFail("Erwartet einen Fehler")
         } catch {
             XCTAssertEqual(error as? FramesError, .network("offline"))
+        }
+        let kept = await account.currentCredentials
+        XCTAssertEqual(kept, expired)
+        XCTAssertNil(stored.value)
+
+        online.value = true
+        let user = try await account.user()
+        XCTAssertEqual(user.username, "frames")
+        XCTAssertEqual(stored.value?.refreshToken, "REF2")
+    }
+
+    /// Fragt das Konto mit abgelaufenem Token ab und gibt den Fehler zurück. Gespeichert werden darf dabei nichts.
+    private func refreshFailure(_ http: any HTTPTransport, line: UInt = #line) async -> (any Error)? {
+        let stored = LockedBox(0)
+        let account = RealDebridAccount(credentials: expired, http: http, store: { _ in stored.value += 1 })
+        do {
+            _ = try await account.user()
+            XCTFail("Erwartet einen Fehler", line: line)
+            return nil
+        } catch {
+            let kept = await account.currentCredentials
+            XCTAssertEqual(kept, expired, line: line)
+            XCTAssertEqual(stored.value, 0, line: line)
+            return error
         }
     }
 
@@ -167,8 +231,7 @@ final class RealDebridTests: XCTestCase {
             }
             return (200, #"{"username":"frames","type":"premium"}"#)
         }
-        let old = RealDebridCredentials(kind: .device, accessToken: "ALT", refreshToken: "REF", clientID: "C", clientSecret: "S", expiresAt: .distantPast)
-        let account = RealDebridAccount(credentials: old, http: http, store: { stored.value = $0 })
+        let account = RealDebridAccount(credentials: expired, http: http, store: { stored.value = $0 })
         try await withThrowingTaskGroup(of: RealDebridUser.self) { group in
             for _ in 0..<8 { group.addTask { try await account.user() } }
             for try await user in group { XCTAssertTrue(user.isPremium) }
