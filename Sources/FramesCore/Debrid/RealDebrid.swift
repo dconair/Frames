@@ -164,7 +164,8 @@ public enum RealDebridError: Error, Equatable, LocalizedError, Sendable {
         case 401: return .badToken
         case 403: return .notPremium
         case 429: return .tooManyRequests
-        case 503: return .serviceUnavailable
+        // Störungen beim Dienst sagen nichts über die Anmeldung aus.
+        case 500...: return .serviceUnavailable
         default: return .api(code: code, message: message ?? "Fehler \(status)")
         }
     }
@@ -214,21 +215,27 @@ public struct RealDebridAuth: Sendable {
         return try await token(clientID: id, clientSecret: secret, code: code.deviceCode, now: now)
     }
 
-    /// Holt mit dem Refresh-Token ein neues Zugangstoken.
+    /// Holt mit dem Refresh-Token ein neues Zugangstoken. Wirft `badToken` nur, wenn Real-Debrid es ablehnt.
     public func refresh(_ credentials: RealDebridCredentials, now: Date = Date()) async throws -> RealDebridCredentials {
         guard credentials.kind == .device, let id = credentials.clientID, let secret = credentials.clientSecret,
               let refresh = credentials.refreshToken else { return credentials }
-        return try await token(clientID: id, clientSecret: secret, code: refresh, now: now)
+        var renewed = try await token(clientID: id, clientSecret: secret, code: refresh, now: now, failure: RealDebridHTTP.renewalError)
+        // Kommt kein neues Refresh-Token mit, gilt das alte weiter. Ohne eines wäre nach einer Stunde Schluss.
+        if renewed.refreshToken == nil { renewed.refreshToken = refresh }
+        return renewed
     }
 
-    private func token(clientID: String, clientSecret: String, code: String, now: Date) async throws -> RealDebridCredentials {
+    private func token(
+        clientID: String, clientSecret: String, code: String, now: Date,
+        failure: (HTTPResponse) -> RealDebridError = RealDebridHTTP.error
+    ) async throws -> RealDebridCredentials {
         var request = URLRequest(url: RealDebrid.oauthURL.appendingPathComponent("token"))
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         request.httpBody = RealDebridHTTP.form([
             ("client_id", clientID), ("client_secret", clientSecret), ("code", code), ("grant_type", RealDebrid.deviceGrant),
         ])
-        let object = try await RealDebridHTTP.json(http, request: request)
+        let object = try await RealDebridHTTP.json(http, request: request, failure: failure)
         guard let access = object["access_token"] as? String else { throw FramesError.decoding("Token fehlt") }
         let expires = (object["expires_in"] as? NSNumber)?.doubleValue
         return RealDebridCredentials(
@@ -249,6 +256,7 @@ public actor RealDebridAccount {
     private let auth: RealDebridAuth
     private let store: Store
     private let now: @Sendable () -> Date
+    private var refreshing: Task<RealDebridCredentials, any Error>?
 
     public init(
         credentials: RealDebridCredentials, http: any HTTPTransport = URLSessionTransport(),
@@ -325,12 +333,13 @@ public actor RealDebridAccount {
     }
 
     private func send(_ method: String, _ path: String, form: [(String, String)]?, retried: Bool = false) async throws -> Data {
-        if credentials.needsRefresh(now: now()) { try await refresh() }
+        if credentials.needsRefresh(now: now()) { try await refresh(credentials) }
+        let used = credentials
         guard let url = URL(string: path, relativeTo: RealDebrid.restURL)?.absoluteURL else { throw FramesError.invalidURL(path) }
         var request = URLRequest(url: url)
         request.httpMethod = method
         request.timeoutInterval = 20
-        request.setValue("Bearer \(credentials.accessToken)", forHTTPHeaderField: "Authorization")
+        request.setValue("Bearer \(used.accessToken)", forHTTPHeaderField: "Authorization")
         if let form {
             request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
             request.httpBody = RealDebridHTTP.form(form)
@@ -339,19 +348,28 @@ public actor RealDebridAccount {
         if (200..<300).contains(response.status) { return response.data }
         let error = RealDebridHTTP.error(response)
         // Ein abgelaufenes Token einmal erneuern und die Anfrage wiederholen.
-        if error == .badToken, !retried, credentials.kind == .device, credentials.refreshToken != nil {
-            try await refresh()
+        if error == .badToken, !retried, used.kind == .device, used.refreshToken != nil {
+            try await refresh(used)
             return try await send(method, path, form: form, retried: true)
         }
         throw error
     }
 
-    private func refresh() async throws {
-        do {
-            credentials = try await auth.refresh(credentials, now: now())
-        } catch {
-            throw RealDebridError.badToken
+    /// Erneuert nur, wenn nicht schon eine andere Anfrage dasselbe getan hat: ein Refresh-Token gilt nur einmal.
+    ///
+    /// Fehler gehen unverändert weiter. Auf `badToken` hin löscht die App die Verbindung, deshalb entscheidet
+    /// `RealDebridHTTP.renewalError` streng, was als Ablehnung zählt.
+    private func refresh(_ stale: RealDebridCredentials) async throws {
+        guard credentials == stale else { return }
+        if let refreshing {
+            credentials = try await refreshing.value
+            return
         }
+        let auth = auth, moment = now()
+        let task = Task { try await auth.refresh(stale, now: moment) }
+        refreshing = task
+        defer { refreshing = nil }
+        credentials = try await task.value
         store(credentials)
     }
 }
@@ -417,11 +435,13 @@ enum RealDebridHTTP {
         return Data(body.utf8)
     }
 
-    static func json(_ http: any HTTPTransport, request: URLRequest) async throws -> [String: Any] {
+    static func json(
+        _ http: any HTTPTransport, request: URLRequest, failure: (HTTPResponse) -> RealDebridError = error
+    ) async throws -> [String: Any] {
         var request = request
         request.timeoutInterval = 20
         let response = try await http.send(request)
-        guard (200..<300).contains(response.status) else { throw error(response) }
+        guard (200..<300).contains(response.status) else { throw failure(response) }
         guard let object = try? JSONSerialization.jsonObject(with: response.data) as? [String: Any] else {
             throw FramesError.decoding("Antwort ist kein Objekt")
         }
@@ -435,6 +455,21 @@ enum RealDebridHTTP {
             code: (object?["error_code"] as? NSNumber)?.intValue,
             message: object?["error"] as? String
         )
+    }
+
+    /// Der Fehler beim Erneuern des Tokens. `badToken` nur, wenn Real-Debrid das Refresh-Token selbst ablehnt.
+    ///
+    /// Unbekannte Zugangsdaten beantwortet Real-Debrid hier mit 400 und Code 2, dazu kommen 8 (Token ungültig) und
+    /// 9 (Zugriff verweigert). Zeitüberschreitungen, 5xx und Sperrseiten von Proxys oder WLAN-Portalen, die kein
+    /// JSON liefern, sagen nichts über die Anmeldung aus.
+    static func renewalError(_ response: HTTPResponse) -> RealDebridError {
+        if [400, 401, 403].contains(response.status),
+           let object = (try? JSONSerialization.jsonObject(with: response.data)) as? [String: Any],
+           [nil, 2, 8, 9].contains((object["error_code"] as? NSNumber)?.intValue) {
+            return .badToken
+        }
+        let other = error(response)
+        return other == .badToken ? .serviceUnavailable : other
     }
 
     static func date(_ text: String) -> Date? {
